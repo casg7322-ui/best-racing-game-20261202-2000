@@ -106,7 +106,7 @@ function cameraFor(car) {
   // Close chase camera: the pack fills the frame and the cars read at
   // thumbnail size; speed pulls the view back a little for braking room.
   const speedRatio = clamp(car.speed / 540, 0, 1);
-  const scale = 1.56 - speedRatio * 0.22;
+  const scale = 2.02 - speedRatio * 0.28;
   return {
     x: car.x + car.vx * 0.3,
     y: car.y + car.vy * 0.3,
@@ -266,6 +266,19 @@ function drawTitle(time) {
   ctx.font = '700 16px Arial, sans-serif';
   ctx.fillStyle = '#2ee6c8';
   ctx.fillText('3 circuits · night / rain / sunset · drift-boost + slipstream · beat the pack', 38, 134);
+  // One big feature line that survives thumbnail size.
+  ctx.fillStyle = 'rgba(8,12,20,0.88)';
+  ctx.beginPath();
+  ctx.roundRect(36, 148, 812, 48, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#ffb03a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = '900 27px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd23e';
+  ctx.fillText('8-CAR PACK · DRIFT BOOST · SLIPSTREAM · SECTOR SPLITS', 442, 182);
+  ctx.textAlign = 'left';
 
   // Track cards.
   state.buttons = [];
@@ -404,7 +417,7 @@ function drawResults(time) {
   const race = state.race;
   const camera = fitCamera(race.track);
   drawRaceWorld(race, state.worldCanvas, state.skidCanvas, camera, time);
-  ctx.fillStyle = 'rgba(6,10,18,0.62)';
+  ctx.fillStyle = 'rgba(6,10,18,0.48)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
   const result = race.playerResult;
@@ -438,8 +451,8 @@ function drawResults(time) {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(String(rowIdx + 1), cx, baseY - hgt / 2 + 12);
     ctx.save();
-    ctx.translate(cx, baseY - hgt - 26);
-    ctx.scale(2.1, 2.1);
+    ctx.translate(cx, baseY - hgt - 38);
+    ctx.scale(1.22, 1.22);
     const ghost = { ...row.car, x: 0, y: 0, heading: -Math.PI / 2, slip: 0, boosting: false, speed: 0, slipstream: false, parked: true };
     drawCar(ctx, ghost, time, race.def.condition ? race.def.condition.id : '');
     ctx.restore();
@@ -652,87 +665,91 @@ function stageShot(name) {
     return;
   }
   if (name === 'cover') {
-    // Night slipstream chase at Copperbay. Two passes over the same
-    // deterministic race: first find the best moment — tight pack, a
-    // rival just ahead inside slipstream range, inside a named corner,
-    // fighting for the podium — then re-run to exactly that step, light
-    // the boost, and capture with headlight cones and flame in frame.
-    // Probe several seeds and keep the densest chase: pack density varies
-    // a lot by seed, and the cover needs bodies in frame, not just a tow.
+    // Sunset final-lap overtake at Dune Coast: the player P2 in the tow,
+    // nitro lit, hunting a drifting leader through a festival corner.
+    // Probe several seeds over the deterministic sim and keep the moment
+    // with the densest pack on the final lap — bodies in frame first,
+    // then the slipstream story inside that pack, at real speed so the
+    // analog dial reads ~200 km/h.
     let bestSeed = 7;
-    let bestStep = 60 * 20;
-    let bestScore = -1;
-    for (const seed of [7, 11, 23, 42, 99, 5, 31, 17, 53]) {
-      const probe = stageRace(seed);
-      for (let step = 0; step < 60 * 240; step++) {
+    let bestStep = 60 * 60;
+    let bestScore = -Infinity;
+    for (const seed of [7, 11, 23, 42, 99, 5, 31, 17, 53, 71, 13, 29]) {
+      const probe = stageRace(seed, 'dunecoast', 'falcon');
+      for (let step = 0; step < 60 * 300; step++) {
         stepStaged(probe.race, probe.pilot, 1);
         const p = probe.race.player;
         if (probe.race.phase === 'finished') break;
-        if (probe.race.time < 6) continue;
+        if (p.lap < probe.race.laps) continue;
+        // The cover story is the P2 overtake: only P2 moments compete.
+        if (p.position !== 2) continue;
         let near = 0;
         let aheadNear = 0;
-        for (const car of probe.race.cars) {
-          if (car === p) continue;
-          if (Math.hypot(car.x - p.x, car.y - p.y) < 340) {
-            near++;
-            if (car.progress > p.progress - 60) aheadNear++;
-          }
-        }
-        const inCorner = probe.race.track.corners.some((c) => {
-          const inRange = c.fromS <= c.toS ? p.s >= c.fromS && p.s <= c.toS + 120 : p.s >= c.fromS || p.s <= c.toS + 120;
-          return inRange;
-        });
-        const finalLap = p.lap >= probe.race.laps;
-        // Mid-tow is the readable chase: close enough for the tow, far
-        // enough that the flame and wind lines have room to show.
+        let rivalDrifting = false;
         let towGap = Infinity;
+        let crowdPenalty = 0;
+        const nearCars = [];
         for (const car of probe.race.cars) {
           if (car === p) continue;
+          const dist = Math.hypot(car.x - p.x, car.y - p.y);
+          if (dist < 72) crowdPenalty += 20;
+          if (dist < 400) {
+            near++;
+            nearCars.push(car);
+            if (car.progress > p.progress - 60) aheadNear++;
+            if (car.drifting && car.progress > p.progress) rivalDrifting = true;
+          }
           const gap = car.progress - p.progress;
           if (gap > 0 && gap < towGap) towGap = gap;
         }
-        // Lap 1's start pack is always densest, so only lap 2+ steps
-        // compete. Bodies in frame outweigh everything else; slipstream
-        // is the story told inside that pack.
-        const score = near * 5 + aheadNear * 2 + (inCorner ? 3 : 0)
-          + (p.position >= 2 && p.position <= 4 ? 6 : 0)
-          + (p.position > 5 ? -26 : 0)
-          + (p.slipstream ? 5 : -20)
-          + (towGap >= 38 && towGap <= 100 ? 5 : towGap < 30 ? -7 : 0)
-          + (p.scrape > 0 ? -6 : 0)
-          + (finalLap ? 2 : 0);
-        if (p.lap >= 2 && score > bestScore) {
+        const inCorner = probe.race.track.corners.some((c) => {
+          return c.fromS <= c.toS ? p.s >= c.fromS && p.s <= c.toS + 140 : p.s >= c.fromS || p.s <= c.toS + 140;
+        });
+        for (let a = 0; a < nearCars.length; a++) {
+          for (let b = a + 1; b < nearCars.length; b++) {
+            if (Math.hypot(nearCars[a].x - nearCars[b].x, nearCars[a].y - nearCars[b].y) < 84) crowdPenalty += 18;
+          }
+        }
+        let shapePenalty = 0;
+        if (nearCars.length >= 2) {
+          const all = [p, ...nearCars];
+          const bw = Math.max(...all.map((c) => c.x)) - Math.min(...all.map((c) => c.x));
+          const bh = Math.max(...all.map((c) => c.y)) - Math.min(...all.map((c) => c.y));
+          // A tall narrow string of cars fights the HUD clock and popups;
+          // a diagonal or horizontal pack fills the wide frame.
+          if (bh > bw * 1.25) shapePenalty = 18;
+          if (bw > 120 && bh > 70 && bh <= bw * 1.25) shapePenalty = -8;
+        }
+        const kmh = Math.abs(p.fwdSpeed) * 0.55;
+        const limitHere = probe.race.track.samples[p.sampleIndex] ? probe.race.track.samples[p.sampleIndex].limit : 0;
+        const score = near * 11 + aheadNear * 4 + (near >= 4 ? 18 : near <= 2 ? -22 : 0)
+          + (p.position === 2 ? 32 : p.position === 3 ? 10 : p.position === 1 ? -12 : p.position === 4 ? -8 : -22)
+          + (p.slipstream ? 14 : -30)
+          + (towGap >= 48 && towGap <= 120 ? 9 : towGap < 42 ? -10 : 0)
+          + (rivalDrifting ? 9 : 0)
+          + (inCorner ? 4 : 0)
+          - crowdPenalty - shapePenalty
+          + (kmh >= 205 ? 16 : kmh >= 195 ? 12 : kmh >= 185 ? 6 : kmh >= 172 ? -4 : -12)
+          + (limitHere > 400 ? 7 : limitHere > 320 ? 3 : 0)
+          + (p.drifting ? -7 : 0)
+          + (p.scrape > 0 ? -8 : 0)
+          + (p.offTrack ? -16 : 0);
+        if (score > bestScore) {
           bestScore = score;
           bestStep = step;
           bestSeed = seed;
         }
-        if (p.lap >= 2 && near >= 5 && aheadNear >= 2 && inCorner && p.slipstream) break;
+        if (near >= 5 && aheadNear >= 2 && p.position === 2 && p.slipstream && rivalDrifting && kmh >= 195 && crowdPenalty === 0) break;
       }
     }
-    const staged = stageRace(bestSeed);
+    const staged = stageRace(bestSeed, 'dunecoast', 'falcon');
     stepStaged(staged.race, staged.pilot, bestStep);
-    staged.race.player.boostMeter = Math.max(staged.race.player.boostMeter, 78);
-    // Short boost burst: flame lit, tow still holding at the capture.
-    stepStaged(staged.race, staged.pilot, 3, (r) => {
+    staged.race.player.boostMeter = Math.max(staged.race.player.boostMeter, 82);
+    // Short boost burst: long nitro flame lit, tow still holding.
+    stepStaged(staged.race, staged.pilot, 19, (r) => {
       const d = driveAutopilot(r.player, staged.pilot, r.track, r.cars, STEP, r.rng);
-      return { ...d, boost: true, throttle: 1 };
+      return { ...d, boost: true, throttle: 1, handbrake: false };
     });
-    if (staged.race.player.lap >= staged.race.laps) {
-      staged.race.popups.push({ text: 'FINAL LAP', kind: 'lap', ttl: 2.2, max: 2.2 });
-    }
-    // One clean headline: the tow or the final lap, not a popup stack.
-    const seenPopups = new Set();
-    staged.race.popups = staged.race.popups.filter((p) => {
-      if (p.kind !== 'lap' && p.kind !== 'slipstream') return false;
-      if (seenPopups.has(p.text)) return false;
-      seenPopups.add(p.text);
-      return true;
-    });
-    // Bump sparks are transient noise in a still; the chase is the story.
-    state.particles.list = state.particles.list.filter((p) => p.kind !== 'spark');
-    // Frame the chase, not the grass: centre between the player and the
-    // car being hunted, a touch closer than the race camera, so road,
-    // cones and flame fill the frame.
     const p = staged.race.player;
     let hunted = null;
     let huntedGap = Infinity;
@@ -741,18 +758,40 @@ function stageShot(name) {
       const gap = car.progress - p.progress;
       if (gap > 0 && gap < huntedGap) { huntedGap = gap; hunted = car; }
     }
-    const pack = staged.race.cars.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 520);
-    const pcx = pack.reduce((sum, c) => sum + c.x, 0) / pack.length;
-    const pcy = pack.reduce((sum, c) => sum + c.y, 0) / pack.length;
-    const cam = cameraFor(p);
-    cam.scale *= 1.02;
+    // The leader ahead is sliding: lay its skid marks and tyre smoke
+    // through the corner so the still frame tells the overtake story.
     if (hunted) {
-      cam.x = p.x * 0.45 + hunted.x * 0.3 + pcx * 0.25 + p.vx * 0.12;
-      cam.y = p.y * 0.45 + hunted.y * 0.3 + pcy * 0.25 + p.vy * 0.12;
-    } else {
-      cam.x = p.x * 0.7 + pcx * 0.3 + p.vx * 0.16;
-      cam.y = p.y * 0.7 + pcy * 0.3 + p.vy * 0.16;
+      const fx = Math.cos(hunted.heading);
+      const fy = Math.sin(hunted.heading);
+      for (let k = 0; k < 9; k++) {
+        const back = k * 13;
+        const ghost = { ...hunted, x: hunted.x - fx * back - fy * k * 1.6, y: hunted.y - fy * back + fx * k * 1.6 };
+        stampSkid(state.skidCtx, ghost, false);
+        state.particles.spawn('smoke', ghost.x - fx * 14, ghost.y - fy * 14, -hunted.vx * 0.1, -hunted.vy * 0.1, 0.85, 7 + k * 0.7, 'rgba(240,240,246,0.55)');
+      }
     }
+    // Two clean headlines, big: the final lap and the tow.
+    staged.race.popups = [
+      { text: 'FINAL LAP', kind: 'lap', ttl: 2.2, max: 2.2 },
+      { text: 'SLIPSTREAM', kind: 'slipstream', ttl: 2.2, max: 2.2 },
+    ];
+    state.particles.list = state.particles.list.filter((pt) => pt.kind !== 'spark');
+    // Frame the pack, not the sand: centre on the chase, a touch closer
+    // than the race camera, pushed ahead along the player's velocity so
+    // the track diagonal and festival infield fill the frame.
+    const pack = staged.race.cars.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 520);
+    const xs = pack.map((c) => c.x);
+    const ys = pack.map((c) => c.y);
+    const bcx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const bcy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const bw = Math.max(...xs) - Math.min(...xs) + 190;
+    const bh = Math.max(...ys) - Math.min(...ys) + 190;
+    const cam = cameraFor(p);
+    // Fit the whole pack inside the HUD-safe frame, hero-close when the
+    // pack is tight, a step wider when it strings out.
+    cam.scale = Math.max(1.62, Math.min(2.08, Math.min(1020 / bw, 540 / bh)));
+    cam.x = bcx * 0.62 + p.x * 0.24 + (hunted ? hunted.x : p.x) * 0.14 + p.vx * 0.06;
+    cam.y = bcy * 0.62 + p.y * 0.24 + (hunted ? hunted.y : p.y) * 0.14 + p.vy * 0.06;
     drawRaceWorld(staged.race, state.worldCanvas, state.skidCanvas, cam, 12);
     drawHud(ctx, staged.race, { w: VIEW_W, h: VIEW_H });
     return;
@@ -772,7 +811,7 @@ function stageShot(name) {
       if (p.lap >= 2 && p.s > esses.fromS + 40 && p.s < esses.apexS + 60 && p.speed > 170) break;
       if (race.phase === 'finished') break;
     }
-    stepStaged(race, pilot, 30, (r) => {
+    stepStaged(race, pilot, 38, (r) => {
       const d = driveAutopilot(r.player, pilot, r.track, r.cars, STEP, r.rng);
       return { throttle: 0.85, brake: 0, steer: d.steer, handbrake: true, boost: false };
     });

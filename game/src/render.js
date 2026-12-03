@@ -53,7 +53,7 @@ export function makeWorldCanvas(track) {
     ctx.fill();
     ctx.strokeStyle = pal.waterHi;
     ctx.lineWidth = 6;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 34; i++) {
       const y = wtr.y + 30 + rng() * (wtr.h - 60);
       const x = wtr.x + 30 + rng() * (wtr.w - 160);
       ctx.beginPath();
@@ -151,6 +151,7 @@ export function makeWorldCanvas(track) {
 
   drawPitLane(ctx, track, rng);
   drawGrandstands(ctx, track, rng);
+  if (def.theme === 'dune') drawFestival(ctx, track, rng);
   drawBillboards(ctx, track, rng);
   drawScenery(ctx, track, rng);
   drawCornerBoards(ctx, track);
@@ -399,25 +400,38 @@ function drawScenery(ctx, track, rng) {
   }
 
   // Trees (or palms on the coast): layered circles with a trunk dot.
-  const treeCount = def.theme === 'forest' ? 430 : 330;
+  const treeCount = def.theme === 'forest' ? 430 : def.theme === 'dune' ? 560 : 330;
   for (let i = 0; i < treeCount; i++) {
     const x = 30 + rng() * (W - 60);
     const y = 30 + rng() * (H - 60);
     if (nearTrack(track, x, y, clear) || inWater(x, y)) continue;
     const r = range(rng, 10, 24);
     if (def.theme === 'dune') {
-      ctx.strokeStyle = '#2e7d4f';
-      ctx.lineWidth = 4;
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + rng();
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * r * 1.5, y + Math.sin(a) * r * 1.5);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#8a6a44';
+      // Palm: long sunset shadow, curved trunk, filled fronds.
+      ctx.fillStyle = 'rgba(90,40,10,0.35)';
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.ellipse(x + r * 1.8, y + r * 0.9, r * 2.1, r * 0.6, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7a5a36';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(x, y + r * 0.8);
+      ctx.quadraticCurveTo(x + r * 0.3, y, x + r * 0.15, y - r * 0.5);
+      ctx.stroke();
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + rng() * 0.5;
+        ctx.save();
+        ctx.translate(x + r * 0.15, y - r * 0.5);
+        ctx.rotate(a);
+        ctx.fillStyle = k % 2 ? '#2e8d54' : '#37a862';
+        ctx.beginPath();
+        ctx.ellipse(r * 0.95, 0, r * 1.05, r * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#5d4426';
+      ctx.beginPath();
+      ctx.arc(x + r * 0.15, y - r * 0.5, 4.5, 0, Math.PI * 2);
       ctx.fill();
     } else {
       const condId = def.condition ? def.condition.id : '';
@@ -458,6 +472,157 @@ function drawScenery(ctx, track, rng) {
       ctx.fillStyle = pal.kerbA;
       ctx.beginPath();
       ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+
+// Dune Coast festival ground: striped tents, banner poles and crowd
+// clusters packed along every corner's outside and through the infield,
+// so the sunset chase frame is festival all the way down, never flat sand.
+function drawFestival(ctx, track, rng) {
+  const tents = ['#e8452c', '#ffb03a', '#2ee6c8', '#ff7ab8', '#f5f0e6'];
+  for (const corner of track.corners) {
+    const p = pointAt(track, corner.apexS, 0);
+    const side = p.sample.curv >= 0 ? -1 : 1;
+    for (let k = -2; k <= 2; k++) {
+      const q = pointAt(track, corner.apexS + k * 95, 0);
+      const off = side * (track.halfW + 150 + (k % 2) * 46);
+      const x = q.x + q.sample.nx * off;
+      const y = q.y + q.sample.ny * off;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(q.heading);
+      ctx.fillStyle = 'rgba(90,40,10,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(14, 10, 34, 10, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tents[Math.abs(k + corner.index) % tents.length];
+      ctx.beginPath();
+      ctx.moveTo(-30, 16);
+      ctx.lineTo(0, -22);
+      ctx.lineTo(30, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(245,240,230,0.85)';
+      ctx.beginPath();
+      ctx.moveTo(-10, 16);
+      ctx.lineTo(0, -22);
+      ctx.lineTo(10, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#14161c';
+      ctx.fillRect(-2, -30, 4, 10);
+      ctx.fillStyle = '#ffd23e';
+      ctx.beginPath();
+      ctx.moveTo(2, -30);
+      ctx.lineTo(16, -25);
+      ctx.lineTo(2, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  // Trackside festival strip: a tent, banner or crowd bank every short
+  // stretch on alternating sides, so any chase frame — not just corner
+  // frames — is packed with festival ground.
+  for (let sPos = 120; sPos < track.length; sPos += 185) {
+    const q = pointAt(track, sPos, 0);
+    const side = Math.floor(sPos / 185) % 2 === 0 ? 1 : -1;
+    const off = side * (track.halfW + 105);
+    const x = q.x + q.sample.nx * off;
+    const y = q.y + q.sample.ny * off;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(q.heading);
+    const kind = Math.floor(sPos / 185) % 3;
+    if (kind === 0) {
+      ctx.fillStyle = tents[Math.floor(sPos / 185) % tents.length];
+      ctx.beginPath();
+      ctx.moveTo(-34, 18);
+      ctx.lineTo(0, -24);
+      ctx.lineTo(34, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(245,240,230,0.85)';
+      ctx.beginPath();
+      ctx.moveTo(-11, 18);
+      ctx.lineTo(0, -24);
+      ctx.lineTo(11, 18);
+      ctx.closePath();
+      ctx.fill();
+    } else if (kind === 1) {
+      ctx.fillStyle = '#14161c';
+      ctx.fillRect(-58, -15, 116, 30);
+      ctx.strokeStyle = '#ffd23e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-58, -15, 116, 30);
+      ctx.fillStyle = '#f5f0e6';
+      ctx.font = '900 13px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(['SUNSET GP', 'PALM RESORT', 'OASIS FUEL', 'DUNE FEST'][Math.floor(sPos / 185) % 4], 0, 5);
+    } else {
+      ctx.fillStyle = track.def.palette.stand;
+      ctx.fillRect(-62, -18, 124, 36);
+      for (let i = 0; i < 110; i++) {
+        ctx.fillStyle = tents[Math.floor(rng() * tents.length)];
+        ctx.fillRect(-58 + rng() * 116, -14 + rng() * 28, 3.4, 3.4);
+      }
+    }
+    ctx.restore();
+  }
+  // Sand tufts and rocks so open sand never reads as flat colour.
+  for (let i = 0; i < 340; i++) {
+    const x = 40 + rng() * (track.def.world.w - 80);
+    const y = 40 + rng() * (track.def.world.h - 80);
+    if (nearTrack(track, x, y, track.halfW + 26)) continue;
+    if (track.def.water && x > track.def.water.x - 10 && x < track.def.water.x + track.def.water.w + 10 && y > track.def.water.y - 10 && y < track.def.water.y + track.def.water.h + 10) continue;
+    if (rng() < 0.6) {
+      ctx.strokeStyle = 'rgba(120,130,60,0.75)';
+      ctx.lineWidth = 2.4;
+      for (let b = 0; b < 4; b++) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (b - 1.5) * 5, y - range(rng, 8, 16));
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(140,100,60,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, range(rng, 6, 14), range(rng, 4, 8), rng() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Bunting strings and crowd dots scattered through the infield.
+  const { def } = track;
+  for (let i = 0; i < 260; i++) {
+    const x = 60 + rng() * (def.world.w - 120);
+    const y = 60 + rng() * (def.world.h - 120);
+    if (nearTrack(track, x, y, track.halfW + 70)) continue;
+    if (def.water && x > def.water.x - 10 && x < def.water.x + def.water.w + 10 && y > def.water.y - 10 && y < def.water.y + def.water.h + 10) continue;
+    ctx.fillStyle = tents[Math.floor(rng() * tents.length)];
+    ctx.fillRect(x, y, 4, 4);
+  }
+  for (let i = 0; i < 22; i++) {
+    const x = 80 + rng() * (def.world.w - 160);
+    const y = 80 + rng() * (def.world.h - 160);
+    if (nearTrack(track, x, y, track.halfW + 90)) continue;
+    ctx.strokeStyle = 'rgba(20,22,28,0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 46, y);
+    ctx.quadraticCurveTo(x, y + 14, x + 46, y);
+    ctx.stroke();
+    for (let b = 0; b < 7; b++) {
+      ctx.fillStyle = tents[b % tents.length];
+      const bx = x - 38 + b * 13;
+      const by = y + 4 + Math.sin((b / 6) * Math.PI) * 8;
+      ctx.beginPath();
+      ctx.moveTo(bx - 5, by);
+      ctx.lineTo(bx + 5, by);
+      ctx.lineTo(bx, by + 10);
+      ctx.closePath();
       ctx.fill();
     }
   }
@@ -537,19 +702,19 @@ function drawTrackLights(ctx, track, rng) {
       const off = side * (track.halfW + 20);
       const x = sm.x + sm.nx * off;
       const y = sm.y + sm.ny * off;
-      const glow = ctx.createRadialGradient(x, y, 2, x, y, 58);
-      glow.addColorStop(0, 'rgba(255,220,140,0.34)');
+      const glow = ctx.createRadialGradient(x, y, 2, x, y, 92);
+      glow.addColorStop(0, 'rgba(255,226,150,0.52)');
       glow.addColorStop(1, 'rgba(255,220,140,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(x, y, 58, 0, Math.PI * 2);
+      ctx.arc(x, y, 92, 0, Math.PI * 2);
       ctx.fill();
       ctx.save();
       ctx.translate(sm.x + sm.nx * side * track.halfW * 0.55, sm.y + sm.ny * side * track.halfW * 0.55);
       ctx.rotate(sm.heading);
-      ctx.fillStyle = 'rgba(255,233,168,0.10)';
+      ctx.fillStyle = 'rgba(255,236,180,0.2)';
       ctx.beginPath();
-      ctx.ellipse(0, 0, 52, 20, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 72, 28, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       ctx.fillStyle = '#ffe9a8';
@@ -578,13 +743,13 @@ function drawPuddles(ctx, track, rng) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(sm.heading);
-    ctx.fillStyle = 'rgba(150,195,230,0.30)';
+    ctx.fillStyle = 'rgba(165,212,242,0.45)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, range(rng, 24, 46), range(rng, 7, 13), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, range(rng, 34, 64), range(rng, 10, 18), 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(225,243,255,0.38)';
+    ctx.fillStyle = 'rgba(235,250,255,0.6)';
     ctx.beginPath();
-    ctx.ellipse(-4, -2, range(rng, 12, 24), 2.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(-4, -2, range(rng, 18, 36), 3.6, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -605,9 +770,9 @@ function drawPuddles(ctx, track, rng) {
 function drawSunsetGlow(ctx, track) {
   const { def } = track;
   const grad = ctx.createLinearGradient(0, 0, def.world.w, def.world.h);
-  grad.addColorStop(0, 'rgba(255,140,60,0.16)');
-  grad.addColorStop(0.55, 'rgba(255,110,50,0.05)');
-  grad.addColorStop(1, 'rgba(120,40,60,0.10)');
+  grad.addColorStop(0, 'rgba(255,150,70,0.24)');
+  grad.addColorStop(0.55, 'rgba(255,120,55,0.1)');
+  grad.addColorStop(1, 'rgba(140,50,70,0.12)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, def.world.w, def.world.h);
   if (def.water) {
@@ -621,10 +786,21 @@ function drawSunsetGlow(ctx, track) {
     ctx.beginPath();
     ctx.arc(sx, sy, 130, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,220,150,0.9)';
+    ctx.fillStyle = 'rgba(255,224,155,0.95)';
     ctx.beginPath();
-    ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 26, 0, Math.PI * 2);
     ctx.fill();
+    // Sun glitter path across the water toward the circuit.
+    ctx.strokeStyle = 'rgba(255,190,100,0.55)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 16; i++) {
+      const gy = sy - 70 + i * 11;
+      const gw = 30 + (i % 4) * 22;
+      ctx.beginPath();
+      ctx.moveTo(sx - gw / 2, gy);
+      ctx.lineTo(sx + gw / 2, gy);
+      ctx.stroke();
+    }
   }
 }
 
@@ -750,7 +926,7 @@ export function drawCar(ctx, car, time, conditionId = '') {
     ctx.save();
     ctx.rotate(car.heading);
     ctx.globalCompositeOperation = 'lighter';
-    const reach = night ? 132 : 84;
+    const reach = night ? 155 : 96;
     const spread = night ? 34 : 24;
     const cone = ctx.createLinearGradient(14, 0, 14 + reach, 0);
     cone.addColorStop(0, night ? 'rgba(255,238,180,0.5)' : 'rgba(255,238,180,0.26)');
@@ -776,15 +952,15 @@ export function drawCar(ctx, car, time, conditionId = '') {
     ctx.save();
     ctx.rotate(car.heading);
     const strength = clamp((car.speed - 130) / 320, 0, 1) * (car.drifting ? 1.5 : 1);
-    const fanLen = 30 + strength * 34;
+    const fanLen = 52 + strength * 62;
     for (const side of [-1, 1]) {
       const fan = ctx.createLinearGradient(-13, side * 7, -13 - fanLen, side * 7);
-      fan.addColorStop(0, `rgba(225,243,255,${0.34 * strength + 0.08})`);
+      fan.addColorStop(0, `rgba(230,248,255,${0.5 * strength + 0.14})`);
       fan.addColorStop(1, 'rgba(225,243,255,0)');
       ctx.fillStyle = fan;
       ctx.beginPath();
       ctx.moveTo(-13, side * 4);
-      ctx.lineTo(-13 - fanLen, side * (7 + strength * 9));
+      ctx.lineTo(-13 - fanLen, side * (8 + strength * 15));
       ctx.lineTo(-13 - fanLen * 0.82, side * 2);
       ctx.closePath();
       ctx.fill();
@@ -795,21 +971,22 @@ export function drawCar(ctx, car, time, conditionId = '') {
   if (car.slipstream) {
     ctx.save();
     ctx.rotate(car.heading);
-    ctx.strokeStyle = 'rgba(46,230,200,0.85)';
-    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = 'rgba(46,230,200,0.9)';
+    ctx.lineWidth = 3.6;
     ctx.lineCap = 'round';
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const wob = Math.sin(time * 18 + i * 1.7 + car.x * 0.05) * 3;
-      const yOff = -15 + i * 7.5 + wob * 0.4;
+      const yOff = -19 + i * 7.6 + wob * 0.4;
       ctx.beginPath();
-      ctx.moveTo(-46 - (i % 2) * 11, yOff);
-      ctx.lineTo(-20, yOff);
+      ctx.moveTo(-78 - (i % 2) * 16, yOff);
+      ctx.lineTo(-24, yOff);
       ctx.stroke();
     }
     ctx.restore();
   }
-  // Chunky arcade proportions so the field reads at thumbnail size.
-  ctx.scale(1.26, 1.26);
+  // Hero-sized arcade proportions: a pack of these fills the chase
+  // frame and every car reads at contact-sheet size.
+  ctx.scale(1.85, 1.85);
   // Shadow first: a long low-sun shadow at sunset, a soft pool otherwise.
   ctx.save();
   if (sunset) {
@@ -833,7 +1010,7 @@ export function drawCar(ctx, car, time, conditionId = '') {
   if (car.boosting) {
     // A long layered nitro flame: orange outer tongue, yellow-white core,
     // exhaust glow. Sized to read across the frame, not just up close.
-    const flame = 46 + Math.sin(time * 40 + car.x) * 8;
+    const flame = 74 + Math.sin(time * 40 + car.x) * 11;
     const grad = ctx.createLinearGradient(-16, 0, -16 - flame, 0);
     grad.addColorStop(0, 'rgba(255,244,190,0.98)');
     grad.addColorStop(0.35, 'rgba(255,170,50,0.92)');
@@ -841,9 +1018,9 @@ export function drawCar(ctx, car, time, conditionId = '') {
     grad.addColorStop(1, 'rgba(255,60,20,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(-15, -5.5);
+    ctx.moveTo(-15, -7.5);
     ctx.lineTo(-16 - flame, 0);
-    ctx.lineTo(-15, 5.5);
+    ctx.lineTo(-15, 7.5);
     ctx.closePath();
     ctx.fill();
     const core = ctx.createLinearGradient(-16, 0, -16 - flame * 0.55, 0);
@@ -960,21 +1137,21 @@ export function drawCar(ctx, car, time, conditionId = '') {
   // Name tag and player marker stay upright in world space.
   ctx.save();
   ctx.translate(car.x, car.y);
-  ctx.font = '800 11px Arial, sans-serif';
+  ctx.font = '800 13px Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.lineWidth = 3;
   ctx.strokeStyle = 'rgba(8,10,16,0.75)';
   const label = car.isPlayer ? 'YOU' : spec.short;
-  ctx.strokeText(label, 0, -22);
+  ctx.strokeText(label, 0, -34);
   ctx.fillStyle = car.isPlayer ? '#ffd23e' : '#f5f0e6';
-  ctx.fillText(label, 0, -22);
+  ctx.fillText(label, 0, -34);
   if (car.isPlayer) {
     const bob = Math.sin(time * 5) * 2;
     ctx.fillStyle = '#ffd23e';
     ctx.beginPath();
-    ctx.moveTo(-7, -36 + bob);
-    ctx.lineTo(7, -36 + bob);
-    ctx.lineTo(0, -28 + bob);
+    ctx.moveTo(-8, -52 + bob);
+    ctx.lineTo(8, -52 + bob);
+    ctx.lineTo(0, -42 + bob);
     ctx.closePath();
     ctx.fill();
   }

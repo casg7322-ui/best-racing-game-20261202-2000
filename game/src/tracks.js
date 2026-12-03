@@ -28,9 +28,9 @@ export const TRACK_DEFS = [
       chip: '#7fd4ff', grip: 1, brake: 1, lat: 1, topSpeed: 1, wet: false,
     },
     palette: {
-      ground: '#14352a', groundAlt: '#1a4233', apron: '#46525e',
-      asphalt: '#232833', asphaltEdge: '#141922', line: '#f5eedd',
-      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#0d2f44', waterHi: '#2a6b8a',
+      ground: '#1e523c', groundAlt: '#27684a', apron: '#5a6a78',
+      asphalt: '#313a49', asphaltEdge: '#1b2230', line: '#f5eedd',
+      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#14506e', waterHi: '#3f96bd',
       accent: '#ffb03a', roof: '#3a2f33', stand: '#1c2f52',
     },
     points: [
@@ -96,8 +96,8 @@ export const TRACK_DEFS = [
       chip: '#ff9a3c', grip: 1, brake: 1, lat: 1, topSpeed: 1, wet: false,
     },
     palette: {
-      ground: '#d9a35c', groundAlt: '#e8b06a', apron: '#b07f45',
-      asphalt: '#4a3f3a', asphaltEdge: '#332b28', line: '#fdf3d8',
+      ground: '#e8b06a', groundAlt: '#f2c078', apron: '#c48c4e',
+      asphalt: '#57473e', asphaltEdge: '#3a2f2a', line: '#fdf3d8',
       kerbA: '#e05244', kerbB: '#fdf6e3', water: '#2a7a9e', waterHi: '#ffab5e',
       accent: '#ff7a3c', roof: '#7a4a36', stand: '#7a3b4f',
     },

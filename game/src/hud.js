@@ -39,22 +39,23 @@ export function drawHud(ctx, race, view) {
   // Top-left: lap and position, the two numbers a racer checks first,
   // with the circuit's condition chip under them.
   const cond = race.def.condition || { label: '', detail: '', chip: TEAL };
-  panel(ctx, 14, 12, 196, 108);
-  text(ctx, `LAP ${Math.min(player.lap, race.laps)}/${race.laps}`, 28, 46, 27, AMBER);
-  text(ctx, `P${player.position}`, 28, 84, 30, INK);
-  text(ctx, `of ${race.cars.length}`, 92, 84, 15, 'rgba(245,240,230,0.75)', 'left', 600);
+  panel(ctx, 14, 12, 212, 108);
+  text(ctx, `LAP ${Math.min(player.lap, race.laps)}/${race.laps}`, 28, 48, 31, AMBER, 'left', 900);
+  text(ctx, `P${player.position}`, 28, 86, 34, INK, 'left', 900);
   if (player.lap === race.laps && !player.finished) {
     ctx.fillStyle = '#ff5a4e';
     ctx.beginPath();
-    ctx.roundRect(122, 28, 80, 22, 6);
+    ctx.roundRect(104, 60, 104, 26, 7);
     ctx.fill();
-    text(ctx, 'FINAL LAP', 162, 44, 13, '#14161c', 'center', 900);
+    text(ctx, 'FINAL LAP', 156, 79, 15.5, '#14161c', 'center', 900);
+  } else {
+    text(ctx, `of ${race.cars.length}`, 100, 86, 16, 'rgba(245,240,230,0.75)', 'left', 600);
   }
   ctx.fillStyle = cond.chip;
   ctx.beginPath();
-  ctx.roundRect(24, 92, 176, 20, 6);
+  ctx.roundRect(24, 92, 192, 20, 6);
   ctx.fill();
-  text(ctx, `${cond.label} · ${cond.detail}`, 112, 106, 11.5, '#10141c', 'center', 900);
+  text(ctx, `${cond.label} · ${cond.detail}`, 120, 106, 11.5, '#10141c', 'center', 900);
 
   // Top-centre: race clock, last and best lap.
   panel(ctx, w / 2 - 130, 12, 260, 66);
@@ -254,7 +255,7 @@ function drawSpeedo(ctx, race, x, y) {
   ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
   ctx.fill();
   // Digital speed under the hub.
-  text(ctx, String(kmh), cx, cy + 38, 30, INK, 'center', 900);
+  text(ctx, String(kmh), cx, cy + 40, 35, INK, 'center', 900);
   text(ctx, 'km/h', cx, cy + 54, 12, 'rgba(245,240,230,0.7)', 'center', 700);
   // Meters beside the dial: boost, slipstream, drift state.
   const mx = x + 148;
@@ -300,9 +301,9 @@ function drawPopups(ctx, race, w, h) {
   race.popups.forEach((p, i) => {
     const alpha = clamp(p.ttl / 0.5, 0, 1);
     ctx.globalAlpha = alpha;
-    ctx.font = '900 30px Arial, sans-serif';
+    ctx.font = '900 40px Arial, sans-serif';
     ctx.textAlign = 'center';
-    const y = h * 0.3 + i * 40;
+    const y = h * 0.25 + i * 50;
     ctx.lineWidth = 6;
     ctx.strokeStyle = 'rgba(8,12,20,0.85)';
     ctx.strokeText(p.text, w / 2, y);

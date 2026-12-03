@@ -1,0 +1,68 @@
+/* Copperbay Grand Prix page shell: a dark harbour backdrop, the canvas
+   centred and scaled to the window, and one quiet line of controls. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #0a1018;
+  color: #f5f0e6;
+  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100vh;
+}
+
+#stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
+  background:
+    radial-gradient(1100px 520px at 50% -80px, rgba(255, 176, 58, 0.16), rgba(10, 16, 24, 0) 62%),
+    linear-gradient(180deg, #0d1622 0%, #0a1018 55%, #070c12 100%);
+}
+
+#game {
+  width: min(1280px, 96vw);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  border: 1px solid rgba(245, 240, 230, 0.18);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  background: #2e6b4f;
+  cursor: crosshair;
+}
+
+#hint {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: rgba(245, 240, 230, 0.62);
+  text-align: center;
+}
+
+/* Screenshot staging: the canvas fills the viewport exactly so captures
+   are pure game renders with no page chrome around them. */
+body.shot #stage {
+  padding: 0;
+  gap: 0;
+  background: #000;
+}
+
+body.shot #game {
+  width: 1280px;
+  height: 720px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body.shot #hint {
+  display: none;
+}

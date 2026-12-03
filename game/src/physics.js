@@ -2,6 +2,13 @@
 // bleeding off the lateral part, a handbrake that breaks the rear loose,
 // and a drift charge that pays out as boost. Walls live just off the
 // asphalt; grass and sand drag hard, so cutting corners never pays.
+//
+// Conditions bite here: on a wet track the tyres hold less (grip scaled
+// down for player and rivals alike), the brakes bite less, and the top
+// speed drops a touch. The track's corner limits already dropped with the
+// same condition, so a driver who respects the limits stays on the road —
+// a driver who does not slides. Wet running also throws spray off the
+// rear tyres, which the presentation layer draws.
 
 import { clamp, angleDelta } from './rng.js';
 import { nearestSample } from './tracks.js';
@@ -109,12 +116,13 @@ export function stepCar(car, track, dt, events) {
   const off = Math.abs(near.lateral) > track.halfW + 4;
   car.offTrack = off;
 
+  const cond = track.condition || { grip: 1, brake: 1, topSpeed: 1, wet: false };
   const wantBoost = inp.boost && car.boostMeter > 1 && vf > 40;
   car.boosting = wantBoost;
   // Slipstream: tucked behind a rival the air does part of the work —
   // a higher ceiling and a small tow while the throttle is down.
   const slip = car.slipstream && !off && vf > 160;
-  const topSpeed = spec.topSpeed * (wantBoost ? 1.16 : 1) * (slip ? 1.07 : 1) * (off ? 0.55 : 1);
+  const topSpeed = spec.topSpeed * cond.topSpeed * (wantBoost ? 1.16 : 1) * (slip ? 1.07 : 1) * (off ? 0.55 : 1);
   if (slip && inp.throttle > 0) {
     car.vx += fx * 55 * dt;
     car.vy += fy * 55 * dt;
@@ -134,8 +142,8 @@ export function stepCar(car, track, dt, events) {
   }
   if (inp.brake > 0) {
     if (vf > 12) {
-      car.vx -= fx * inp.brake * spec.brake * dt;
-      car.vy -= fy * inp.brake * spec.brake * dt;
+      car.vx -= fx * inp.brake * spec.brake * cond.brake * dt;
+      car.vy -= fy * inp.brake * spec.brake * cond.brake * dt;
     } else if (vf > -85) {
       car.vx -= fx * inp.brake * 130 * dt;
       car.vy -= fy * inp.brake * 130 * dt;
@@ -159,7 +167,7 @@ export function stepCar(car, track, dt, events) {
   // A drift starts with the handbrake (or a genuinely huge slide) and
   // ends once the slide settles; grip ramps back up after release so the
   // car always recovers instead of staying sideways forever.
-  if (handbrake || (Math.abs(vl) > 235 && vf > 200)) car.drifting = true;
+  if (handbrake || (Math.abs(vl) > (cond.wet ? 195 : 235) && vf > 200)) car.drifting = true;
   else if (car.drifting && (Math.abs(vl) < 85 || vf < 140 || car.driftTime > 1.6)) car.drifting = false;
   const steerAuthority = clamp(Math.abs(vf) / 150, 0, 1) * (vf < 0 ? -1 : 1);
   const speedTrim = 1 - clamp(Math.abs(vf) / spec.topSpeed, 0, 1) * 0.3;
@@ -171,7 +179,10 @@ export function stepCar(car, track, dt, events) {
   const nlx = -nfy;
   const nly = nfx;
   const nvl = car.vx * nlx + car.vy * nly;
-  const grip = handbrake ? 2.4 : car.drifting ? 5.4 : spec.grip;
+  // Wet tyres hold less in every state: cruising, drifting and handbrake
+  // grip all scale with the condition, so slides start sooner and take
+  // longer to catch — the recovery ramp still brings the car back.
+  const grip = (handbrake ? 2.4 : car.drifting ? 5.4 : spec.grip) * cond.grip;
   const bleed = nvl * (1 - Math.exp(-grip * dt));
   car.vx -= nlx * bleed;
   car.vy -= nly * bleed;
@@ -191,6 +202,11 @@ export function stepCar(car, track, dt, events) {
     car.driftTime = 0;
   }
   if (off && Math.abs(vf) > 60 && events) events.push({ type: 'dust', car });
+  // Wet running throws a rooster tail off the rear tyres; a wet drift
+  // throws a wall of it. The presentation layer turns these into spray.
+  if (cond.wet && events && !off && Math.abs(vf) > 150) {
+    events.push({ type: 'spray', car, amount: car.drifting ? 3 : 1 });
+  }
 
   car.x += car.vx * dt;
   car.y += car.vy * dt;

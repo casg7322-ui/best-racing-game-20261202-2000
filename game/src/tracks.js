@@ -2,6 +2,14 @@
 // buildTrack turns them into a sampled centerline with curvature, a racing
 // line, corner speed limits, named corners and sector boundaries. All of the
 // driving code reads this sampled form, never the raw points.
+//
+// Every circuit races in its own conditions, and the conditions are real
+// systems, not paint: Copperbay runs at NIGHT under floodlights (headlight
+// cones, track lights, lit harbour windows), Pinewood runs in RAIN (wet grip
+// and braking in the physics, lower corner limits, earlier AI braking, spray
+// and puddles), Dune Coast runs at SUNSET (warm light, long shadows). The
+// condition rides on the track object so physics, AI, rendering and the HUD
+// all read the same truth.
 
 import { clamp } from './rng.js';
 
@@ -10,16 +18,20 @@ export const TRACK_DEFS = [
     id: 'copperbay',
     name: 'Copperbay Circuit',
     short: 'COPPERBAY',
-    tagline: 'Harbor hairpin, copper esses, one long lighthouse sweep',
+    tagline: 'Night race: harbor hairpin, copper esses, lighthouse sweep',
     laps: 3,
     width: 118,
     world: { w: 2900, h: 2000 },
     theme: 'harbor',
+    condition: {
+      id: 'night', label: 'NIGHT', detail: 'FLOODLIT',
+      chip: '#7fd4ff', grip: 1, brake: 1, lat: 1, topSpeed: 1, wet: false,
+    },
     palette: {
-      ground: '#3d9a63', groundAlt: '#46aa6e', apron: '#9aa184',
-      asphalt: '#3c414d', asphaltEdge: '#2b2f38', line: '#e8e4d8',
-      kerbA: '#d8443c', kerbB: '#f2ede2', water: '#1d5f7a', waterHi: '#2a7fa3',
-      accent: '#ffb03a', roof: '#7a4a3a', stand: '#24406b',
+      ground: '#14352a', groundAlt: '#1a4233', apron: '#46525e',
+      asphalt: '#232833', asphaltEdge: '#141922', line: '#f5eedd',
+      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#0d2f44', waterHi: '#2a6b8a',
+      accent: '#ffb03a', roof: '#3a2f33', stand: '#1c2f52',
     },
     points: [
       [620, 1620], [1450, 1620], [2100, 1540], [2440, 1290], [2400, 940],
@@ -40,16 +52,20 @@ export const TRACK_DEFS = [
     id: 'pinewood',
     name: 'Pinewood Loop',
     short: 'PINEWOOD',
-    tagline: 'Forest switchbacks and a sawmill hairpin that bites',
+    tagline: 'Rain race: wet switchbacks, sawmill hairpin, spray everywhere',
     laps: 3,
     width: 112,
     world: { w: 2700, h: 1950 },
     theme: 'forest',
+    condition: {
+      id: 'rain', label: 'RAIN', detail: 'WET GRIP',
+      chip: '#6ec6ff', grip: 0.82, brake: 0.88, lat: 0.8, topSpeed: 0.97, wet: true,
+    },
     palette: {
-      ground: '#27543a', groundAlt: '#2f6547', apron: '#7d8471',
-      asphalt: '#3a3f47', asphaltEdge: '#282c33', line: '#e8e4d8',
-      kerbA: '#d8443c', kerbB: '#f2ede2', water: '#2a6b8a', waterHi: '#3a8ab0',
-      accent: '#ffd23e', roof: '#5d4037', stand: '#3d5a3a',
+      ground: '#1e3d2a', groundAlt: '#26503a', apron: '#5d6b60',
+      asphalt: '#2c313a', asphaltEdge: '#1d2129', line: '#eef2e8',
+      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#2a6b8a', waterHi: '#7fc4e8',
+      accent: '#ffd23e', roof: '#43302a', stand: '#2c4630',
     },
     points: [
       [560, 1580], [1350, 1660], [2050, 1520], [2350, 1100], [2050, 760],
@@ -70,16 +86,20 @@ export const TRACK_DEFS = [
     id: 'dunecoast',
     name: 'Dune Coast GP',
     short: 'DUNE COAST',
-    tagline: 'Sunset sweepers along the sea, sand waiting for mistakes',
+    tagline: 'Sunset race: golden sweepers, long shadows, sand traps',
     laps: 3,
     width: 122,
     world: { w: 2950, h: 2000 },
     theme: 'dune',
+    condition: {
+      id: 'sunset', label: 'SUNSET', detail: 'LONG SHADOWS',
+      chip: '#ff9a3c', grip: 1, brake: 1, lat: 1, topSpeed: 1, wet: false,
+    },
     palette: {
-      ground: '#c99e5f', groundAlt: '#d6ac6e', apron: '#a87f4e',
-      asphalt: '#43404a', asphaltEdge: '#2f2c36', line: '#f5efdd',
-      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#1f7a9e', waterHi: '#35a3c9',
-      accent: '#ff7a3c', roof: '#8a5a44', stand: '#7a3b4f',
+      ground: '#d9a35c', groundAlt: '#e8b06a', apron: '#b07f45',
+      asphalt: '#4a3f3a', asphaltEdge: '#332b28', line: '#fdf3d8',
+      kerbA: '#e05244', kerbB: '#fdf6e3', water: '#2a7a9e', waterHi: '#ffab5e',
+      accent: '#ff7a3c', roof: '#7a4a36', stand: '#7a3b4f',
     },
     points: [
       [620, 1650], [1550, 1600], [2300, 1660], [2620, 1300], [2400, 900],
@@ -198,18 +218,24 @@ export function buildTrack(def) {
     samples[i].lineOffset = acc / wsum;
   }
   // Corner speed limit from curvature, then a backward braking pass so a
-  // driver who follows the limit can always slow down in time.
-  const LAT = 330;
+  // driver who follows the limit can always slow down in time. In the rain
+  // the lateral budget and the braking budget both shrink, so every limit
+  // drops and the braking pass reaches further back: wet corners are
+  // genuinely slower and every driver (AI and autopilot alike) brakes
+  // earlier for them.
+  const cond = def.condition || { lat: 1, brake: 1, grip: 1, topSpeed: 1, wet: false };
+  const LAT = 330 * cond.lat;
   for (const sm of samples) {
     const c = Math.abs(sm.curv);
-    sm.limit = c < 0.0004 ? 9999 : clamp(Math.sqrt(LAT / c), 120, 9999);
+    sm.limit = c < 0.0004 ? 9999 : clamp(Math.sqrt(LAT / c), 105, 9999);
   }
+  const brakeDecel = 300 * cond.brake;
   for (let pass = 0; pass < 2; pass++) {
     for (let i = count - 1; i >= 0; i--) {
       const cur = samples[i];
       const nxt = samples[(i + 1) % count];
       const ds = (nxt.s - cur.s + length) % length || 8;
-      const reachable = Math.sqrt(nxt.limit * nxt.limit + 2 * 300 * ds);
+      const reachable = Math.sqrt(nxt.limit * nxt.limit + 2 * brakeDecel * ds);
       if (reachable < cur.limit) cur.limit = reachable;
     }
   }
@@ -240,6 +266,8 @@ export function buildTrack(def) {
     halfW,
     corners,
     sectorS: [length / 3, (length * 2) / 3],
+    condition: cond,
+    wet: !!cond.wet,
   };
 }
 

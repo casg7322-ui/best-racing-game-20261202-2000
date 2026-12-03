@@ -3,6 +3,15 @@
 // each frame blits the camera window and draws skid marks, particles and
 // cars on top. Cars get distinct silhouettes per shape so the field reads
 // at thumbnail size.
+//
+// Conditions are painted, not just tinted: the night circuit gets track
+// lights with pools of light on the asphalt, glowing brake boards, lit
+// harbour windows and a floodlit infield lake; the rain circuit gets
+// puddles on the racing surface and standing water on the grass; the
+// sunset circuit gets long shadows from every tree, stand and car. Cars
+// carry the conditions with them — headlight cones and taillights at
+// night (dimmer cones in the rain), spray fans off the rear tyres in the
+// wet, and a long boost flame that reads at thumbnail size.
 
 import { mulberry32, range, clamp } from './rng.js';
 import { pointAt } from './tracks.js';
@@ -74,6 +83,11 @@ export function makeWorldCanvas(track) {
     }
   }
 
+  // Infield lake: the middle of the loop is the ground the chase camera
+  // frames most, so it gets a real feature — open water with a tree ring
+  // (and, at night, light reflections) instead of flat grass.
+  drawInfieldLake(ctx, track, rng);
+
   const samples = track.samples;
   const tracePath = (offset, width, style) => {
     ctx.strokeStyle = style;
@@ -140,6 +154,10 @@ export function makeWorldCanvas(track) {
   drawBillboards(ctx, track, rng);
   drawScenery(ctx, track, rng);
   drawCornerBoards(ctx, track);
+  drawBrakeBoards(ctx, track);
+  if (def.condition && def.condition.id === 'night') drawTrackLights(ctx, track, rng);
+  if (def.condition && def.condition.id === 'rain') drawPuddles(ctx, track, rng);
+  if (def.condition && def.condition.id === 'sunset') drawSunsetGlow(ctx, track);
   return canvas;
 }
 
@@ -306,20 +324,35 @@ function drawScenery(ctx, track, rng) {
   }
 
   if (def.theme === 'harbor') {
-    // City blocks with lit windows on the landward side.
+    // City blocks with lit windows on the landward side. The night race
+    // runs past a harbour town that is awake: darker silhouettes, more
+    // windows lit, warm spill on the roofs.
+    const night = def.condition && def.condition.id === 'night';
     for (let i = 0; i < 130; i++) {
       const x = 60 + rng() * (W - 160);
       const y = 60 + rng() * (H - 160);
       if (nearTrack(track, x, y, clear + 30) || inWater(x, y)) continue;
       const bw = range(rng, 46, 96);
       const bh = range(rng, 36, 80);
-      ctx.fillStyle = ['#5b4a52', '#6b5a4a', '#4a5568', '#715c46'][Math.floor(rng() * 4)];
+      ctx.fillStyle = night
+        ? ['#241d26', '#2b2330', '#1e2633', '#2e2620'][Math.floor(rng() * 4)]
+        : ['#5b4a52', '#6b5a4a', '#4a5568', '#715c46'][Math.floor(rng() * 4)];
       ctx.fillRect(x, y, bw, bh);
-      ctx.fillStyle = 'rgba(255,214,120,0.85)';
+      if (night) {
+        ctx.fillStyle = 'rgba(255,200,110,0.14)';
+        ctx.fillRect(x, y, bw, 5);
+      }
+      ctx.fillStyle = night ? 'rgba(255,214,120,0.95)' : 'rgba(255,214,120,0.85)';
       for (let wy = y + 8; wy < y + bh - 8; wy += 13) {
         for (let wx = x + 7; wx < x + bw - 7; wx += 12) {
-          if (rng() < 0.55) ctx.fillRect(wx, wy, 5, 6);
+          if (rng() < (night ? 0.72 : 0.55)) ctx.fillRect(wx, wy, 5, 6);
         }
+      }
+      if (night && rng() < 0.4) {
+        ctx.fillStyle = '#ffe9a8';
+        ctx.beginPath();
+        ctx.arc(x + bw / 2, y + 3, 2.4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -387,15 +420,24 @@ function drawScenery(ctx, track, rng) {
       ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.beginPath();
-      ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = def.theme === 'forest' ? '#1d4a2c' : '#256b45';
+      const condId = def.condition ? def.condition.id : '';
+      if (condId === 'sunset') {
+        // Long golden-hour shadow stretching away from the low sun.
+        ctx.fillStyle = 'rgba(90,40,10,0.38)';
+        ctx.beginPath();
+        ctx.ellipse(x + r * 1.7, y + r * 0.85, r * 1.9, r * 0.62, 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        ctx.beginPath();
+        ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = condId === 'night' ? '#0f2a1c' : def.theme === 'forest' ? '#1d4a2c' : '#256b45';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = def.theme === 'forest' ? '#2f6b42' : '#35915e';
+      ctx.fillStyle = condId === 'night' ? '#1a4530' : def.theme === 'forest' ? '#2f6b42' : '#35915e';
       ctx.beginPath();
       ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
@@ -443,6 +485,232 @@ function drawCornerBoards(ctx, track) {
   }
 }
 
+// Brake boards 3-2-1 on the outside of every named corner: the countdown
+// every driver reads before the braking zone. At night they glow.
+function drawBrakeBoards(ctx, track) {
+  const night = track.def.condition && track.def.condition.id === 'night';
+  for (const corner of track.corners) {
+    const apex = pointAt(track, corner.apexS, 0);
+    const side = apex.sample.curv >= 0 ? -1 : 1;
+    for (let k = 3; k >= 1; k--) {
+      const p = pointAt(track, corner.apexS - (70 + k * 58), 0);
+      const off = side * (track.halfW + 30);
+      const x = p.x + p.sample.nx * off;
+      const y = p.y + p.sample.ny * off;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(p.heading);
+      if (night) {
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
+        glow.addColorStop(0, 'rgba(255,233,168,0.5)');
+        glow.addColorStop(1, 'rgba(255,233,168,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#23262e';
+      ctx.fillRect(-2, 8, 4, 10);
+      ctx.fillStyle = '#f5f0e6';
+      ctx.fillRect(-12, -13, 24, 24);
+      ctx.strokeStyle = '#14161c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-12, -13, 24, 24);
+      if (Math.cos(p.heading) < 0) ctx.rotate(Math.PI);
+      ctx.fillStyle = '#14161c';
+      ctx.font = '900 16px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(k), 0, 6);
+      ctx.restore();
+    }
+  }
+}
+
+// Night track lighting: a lamp every stretch of road on both edges, each
+// throwing a pool of warm light onto the asphalt so the racing surface
+// glows between the dark grass.
+function drawTrackLights(ctx, track, rng) {
+  const samples = track.samples;
+  for (let i = 0; i < samples.length; i += 11) {
+    const sm = samples[i];
+    for (const side of [-1, 1]) {
+      const off = side * (track.halfW + 20);
+      const x = sm.x + sm.nx * off;
+      const y = sm.y + sm.ny * off;
+      const glow = ctx.createRadialGradient(x, y, 2, x, y, 58);
+      glow.addColorStop(0, 'rgba(255,220,140,0.34)');
+      glow.addColorStop(1, 'rgba(255,220,140,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, 58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.translate(sm.x + sm.nx * side * track.halfW * 0.55, sm.y + sm.ny * side * track.halfW * 0.55);
+      ctx.rotate(sm.heading);
+      ctx.fillStyle = 'rgba(255,233,168,0.10)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 52, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath();
+      ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f5f0e6';
+      ctx.beginPath();
+      ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  void rng;
+}
+
+// Rain standing water: puddles sheeting the asphalt (with a bright sky
+// streak in each) and duller pools on the grass.
+function drawPuddles(ctx, track, rng) {
+  const samples = track.samples;
+  for (let i = 0; i < samples.length; i += 7) {
+    if (rng() < 0.35) continue;
+    const sm = samples[i];
+    const lat = (rng() - 0.5) * track.halfW * 1.1;
+    const x = sm.x + sm.nx * lat;
+    const y = sm.y + sm.ny * lat;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(sm.heading);
+    ctx.fillStyle = 'rgba(150,195,230,0.30)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, range(rng, 24, 46), range(rng, 7, 13), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(225,243,255,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(-4, -2, range(rng, 12, 24), 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const { def } = track;
+  for (let i = 0; i < 70; i++) {
+    const x = 40 + rng() * (def.world.w - 80);
+    const y = 40 + rng() * (def.world.h - 80);
+    if (nearTrack(track, x, y, track.halfW + 30)) continue;
+    ctx.fillStyle = 'rgba(140,185,220,0.20)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, range(rng, 18, 44), range(rng, 6, 12), rng() * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Sunset: a low warm wash from the sea side plus a bright sun disc low
+// over the water, so the whole circuit reads golden-hour at a glance.
+function drawSunsetGlow(ctx, track) {
+  const { def } = track;
+  const grad = ctx.createLinearGradient(0, 0, def.world.w, def.world.h);
+  grad.addColorStop(0, 'rgba(255,140,60,0.16)');
+  grad.addColorStop(0.55, 'rgba(255,110,50,0.05)');
+  grad.addColorStop(1, 'rgba(120,40,60,0.10)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, def.world.w, def.world.h);
+  if (def.water) {
+    const sx = def.water.x + def.water.w * 0.5;
+    const sy = def.water.y + def.water.h * 0.42;
+    const sun = ctx.createRadialGradient(sx, sy, 4, sx, sy, 130);
+    sun.addColorStop(0, 'rgba(255,190,90,0.85)');
+    sun.addColorStop(0.35, 'rgba(255,140,60,0.4)');
+    sun.addColorStop(1, 'rgba(255,140,60,0)');
+    ctx.fillStyle = sun;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 130, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,220,150,0.9)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// The infield lake sits at the interior point furthest from the road, so
+// it never crowds the circuit. A ring of dense trees and (at night) lamp
+// reflections finish it.
+function drawInfieldLake(ctx, track, rng) {
+  const { def } = track;
+  const pal = def.palette;
+  const night = def.condition && def.condition.id === 'night';
+  let best = null;
+  let bestD = 0;
+  for (let gx = 200; gx < def.world.w - 200; gx += 70) {
+    for (let gy = 200; gy < def.world.h - 200; gy += 70) {
+      let minD = Infinity;
+      for (let i = 0; i < track.samples.length; i += 3) {
+        const dx = track.samples[i].x - gx;
+        const dy = track.samples[i].y - gy;
+        const d = dx * dx + dy * dy;
+        if (d < minD) minD = d;
+      }
+      if (def.water) {
+        const w = def.water;
+        if (gx > w.x - 160 && gx < w.x + w.w + 160 && gy > w.y - 160 && gy < w.y + w.h + 160) continue;
+      }
+      if (minD > bestD) { bestD = minD; best = { x: gx, y: gy }; }
+    }
+  }
+  if (!best || bestD < 240 * 240) return;
+  const rx = 150;
+  const ry = 96;
+  ctx.fillStyle = pal.water;
+  ctx.beginPath();
+  ctx.ellipse(best.x, best.y, rx, ry, 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = pal.waterHi;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.ellipse(best.x, best.y, rx - 6, ry - 6, 0.4, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = night ? 'rgba(255,220,140,0.55)' : 'rgba(245,240,230,0.4)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 10; i++) {
+    const y = best.y - ry + 24 + rng() * (ry * 2 - 48);
+    const x = best.x - rx + 30 + rng() * (rx * 2 - 110);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + range(rng, 30, 80), y);
+    ctx.stroke();
+  }
+  // Dense tree ring around the shore.
+  for (let i = 0; i < 46; i++) {
+    const a = (i / 46) * Math.PI * 2 + rng() * 0.2;
+    const x = best.x + Math.cos(a) * (rx + range(rng, 16, 44));
+    const y = best.y + Math.sin(a) * (ry + range(rng, 14, 38));
+    if (nearTrack(track, x, y, track.halfW + 40)) continue;
+    const r = range(rng, 11, 22);
+    ctx.fillStyle = night ? '#0f2a1c' : def.theme === 'forest' ? '#1d4a2c' : '#256b45';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = night ? '#1a4530' : def.theme === 'forest' ? '#2f6b42' : '#35915e';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (night) {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const x = best.x + Math.cos(a) * (rx + 8);
+      const y = best.y + Math.sin(a) * (ry + 8);
+      const glow = ctx.createRadialGradient(x, y, 2, x, y, 40);
+      glow.addColorStop(0, 'rgba(255,220,140,0.45)');
+      glow.addColorStop(1, 'rgba(255,220,140,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, 40, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 // ------------------------------------------------------------ dynamic layer
 
 export function makeSkidCanvas(track) {
@@ -452,12 +720,13 @@ export function makeSkidCanvas(track) {
   return canvas;
 }
 
-export function stampSkid(skidCtx, car) {
+export function stampSkid(skidCtx, car, wet = false) {
   const fx = Math.cos(car.heading);
   const fy = Math.sin(car.heading);
   const lx = -fy;
   const ly = fx;
-  skidCtx.fillStyle = 'rgba(18,18,22,0.5)';
+  // Wet rubber leaves a paler, washed mark than dry rubber.
+  skidCtx.fillStyle = wet ? 'rgba(30,34,44,0.34)' : 'rgba(18,18,22,0.5)';
   for (const side of [-1, 1]) {
     const wx = car.x - fx * 11 + lx * side * 8;
     const wy = car.y - fy * 11 + ly * side * 8;
@@ -467,52 +736,132 @@ export function stampSkid(skidCtx, car) {
   }
 }
 
-export function drawCar(ctx, car, time) {
+export function drawCar(ctx, car, time, conditionId = '') {
   const spec = car.spec;
+  const night = conditionId === 'night';
+  const rain = conditionId === 'rain';
+  const sunset = conditionId === 'sunset';
   ctx.save();
   ctx.translate(car.x, car.y);
+  // Headlight cones first, under everything else: long bright trapezoids
+  // at night, shorter dimmer ones in the rain (lights on, spray lit).
+  // Parked podium cars keep their lamps off.
+  if ((night || rain) && !car.parked) {
+    ctx.save();
+    ctx.rotate(car.heading);
+    ctx.globalCompositeOperation = 'lighter';
+    const reach = night ? 132 : 84;
+    const spread = night ? 34 : 24;
+    const cone = ctx.createLinearGradient(14, 0, 14 + reach, 0);
+    cone.addColorStop(0, night ? 'rgba(255,238,180,0.5)' : 'rgba(255,238,180,0.26)');
+    cone.addColorStop(0.55, night ? 'rgba(255,220,140,0.22)' : 'rgba(255,220,140,0.1)');
+    cone.addColorStop(1, 'rgba(255,220,140,0)');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(13, -6);
+    ctx.lineTo(14 + reach, -spread);
+    ctx.lineTo(14 + reach, spread);
+    ctx.lineTo(13, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = night ? 'rgba(255,233,168,0.16)' : 'rgba(255,233,168,0.07)';
+    ctx.beginPath();
+    ctx.ellipse(14 + reach * 0.62, 0, reach * 0.4, spread * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Rain spray fans off the rear tyres: a translucent rooster tail that
+  // grows with speed and billows when the car slides.
+  if (rain && car.speed > 130) {
+    ctx.save();
+    ctx.rotate(car.heading);
+    const strength = clamp((car.speed - 130) / 320, 0, 1) * (car.drifting ? 1.5 : 1);
+    const fanLen = 30 + strength * 34;
+    for (const side of [-1, 1]) {
+      const fan = ctx.createLinearGradient(-13, side * 7, -13 - fanLen, side * 7);
+      fan.addColorStop(0, `rgba(225,243,255,${0.34 * strength + 0.08})`);
+      fan.addColorStop(1, 'rgba(225,243,255,0)');
+      ctx.fillStyle = fan;
+      ctx.beginPath();
+      ctx.moveTo(-13, side * 4);
+      ctx.lineTo(-13 - fanLen, side * (7 + strength * 9));
+      ctx.lineTo(-13 - fanLen * 0.82, side * 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   // Slipstream wind lines streaming past a car in the tow.
   if (car.slipstream) {
     ctx.save();
     ctx.rotate(car.heading);
-    ctx.strokeStyle = 'rgba(46,230,200,0.55)';
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(46,230,200,0.85)';
+    ctx.lineWidth = 2.8;
     ctx.lineCap = 'round';
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const wob = Math.sin(time * 18 + i * 1.7 + car.x * 0.05) * 3;
-      const yOff = -13 + i * 8.5 + wob * 0.4;
+      const yOff = -15 + i * 7.5 + wob * 0.4;
       ctx.beginPath();
-      ctx.moveTo(-34 - (i % 2) * 9, yOff);
-      ctx.lineTo(-19, yOff);
+      ctx.moveTo(-46 - (i % 2) * 11, yOff);
+      ctx.lineTo(-20, yOff);
       ctx.stroke();
     }
     ctx.restore();
   }
   // Chunky arcade proportions so the field reads at thumbnail size.
-  ctx.scale(1.16, 1.16);
-  // Shadow first, offset down-right.
+  ctx.scale(1.26, 1.26);
+  // Shadow first: a long low-sun shadow at sunset, a soft pool otherwise.
   ctx.save();
-  ctx.translate(4, 5);
-  ctx.rotate(car.heading);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 19, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (sunset) {
+    ctx.translate(11, 8);
+    ctx.rotate(car.heading + 0.3);
+    ctx.fillStyle = 'rgba(70,30,5,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(4, 0, 28, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.translate(4, 5);
+    ctx.rotate(car.heading);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
   ctx.rotate(car.heading + car.slip * 0.55);
 
   if (car.boosting) {
-    const flame = 16 + Math.sin(time * 40 + car.x) * 5;
+    // A long layered nitro flame: orange outer tongue, yellow-white core,
+    // exhaust glow. Sized to read across the frame, not just up close.
+    const flame = 46 + Math.sin(time * 40 + car.x) * 8;
     const grad = ctx.createLinearGradient(-16, 0, -16 - flame, 0);
-    grad.addColorStop(0, 'rgba(255,240,180,0.95)');
-    grad.addColorStop(0.5, 'rgba(255,140,40,0.85)');
+    grad.addColorStop(0, 'rgba(255,244,190,0.98)');
+    grad.addColorStop(0.35, 'rgba(255,170,50,0.92)');
+    grad.addColorStop(0.7, 'rgba(255,100,30,0.55)');
     grad.addColorStop(1, 'rgba(255,60,20,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(-15, -4);
+    ctx.moveTo(-15, -5.5);
     ctx.lineTo(-16 - flame, 0);
-    ctx.lineTo(-15, 4);
+    ctx.lineTo(-15, 5.5);
     ctx.closePath();
+    ctx.fill();
+    const core = ctx.createLinearGradient(-16, 0, -16 - flame * 0.55, 0);
+    core.addColorStop(0, 'rgba(255,255,240,0.98)');
+    core.addColorStop(1, 'rgba(255,220,120,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.moveTo(-15, -2.6);
+    ctx.lineTo(-16 - flame * 0.55, 0);
+    ctx.lineTo(-15, 2.6);
+    ctx.closePath();
+    ctx.fill();
+    const glow = ctx.createRadialGradient(-17, 0, 1, -17, 0, 16);
+    glow.addColorStop(0, 'rgba(255,200,90,0.55)');
+    glow.addColorStop(1, 'rgba(255,200,90,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(-17, 0, 16, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -587,6 +936,25 @@ export function drawCar(ctx, car, time) {
     ctx.fillRect(15, -6, 2.4, 3.4);
     ctx.fillRect(15, 2.6, 2.4, 3.4);
   }
+  // Lamps: bright headlights and glowing taillights whenever the lights
+  // are on (night and rain), small markers in daylight.
+  if (night || rain) {
+    ctx.fillStyle = '#fff6cf';
+    ctx.beginPath();
+    ctx.arc(16, -4.5, 2.2, 0, Math.PI * 2);
+    ctx.arc(16, 4.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,60,50,0.35)';
+    ctx.beginPath();
+    ctx.arc(-16, -4.5, 4.6, 0, Math.PI * 2);
+    ctx.arc(-16, 4.5, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff4038';
+    ctx.beginPath();
+    ctx.arc(-16, -4.5, 2.1, 0, Math.PI * 2);
+    ctx.arc(-16, 4.5, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 
   // Name tag and player marker stay upright in world space.
@@ -637,15 +1005,32 @@ export class Particles {
     this.list = [];
   }
   spawn(kind, x, y, vx, vy, life, size, color) {
-    if (this.list.length > 420) this.list.shift();
+    if (this.list.length > 720) this.list.shift();
     this.list.push({ kind, x, y, vx, vy, life, max: life, size, color });
   }
   burst(kind, x, y, count, rng) {
     for (let i = 0; i < count; i++) {
       const a = rng() * Math.PI * 2;
       const sp = range(rng, 20, 90);
-      const color = kind === 'spark' ? '#ffd23e' : kind === 'dust' ? 'rgba(196,164,110,0.5)' : 'rgba(230,230,235,0.45)';
+      const color = kind === 'spark' ? '#ffd23e' : kind === 'dust' ? 'rgba(196,164,110,0.5)' : kind === 'spray' ? 'rgba(220,240,255,0.6)' : 'rgba(230,230,235,0.45)';
       this.spawn(kind, x, y, Math.cos(a) * sp, Math.sin(a) * sp, range(rng, 0.3, 0.9), range(rng, 3, 8), color);
+    }
+  }
+  // Directed spray off a car's rear tyres: droplets stream backwards and
+  // billow outward, denser and wider while the car slides.
+  spray(car, amount, rng) {
+    const fx = Math.cos(car.heading);
+    const fy = Math.sin(car.heading);
+    const lx = -fy;
+    const ly = fx;
+    for (let i = 0; i < amount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = car.x - fx * 13 + lx * side * 7;
+      const y = car.y - fy * 13 + ly * side * 7;
+      const back = range(rng, 60, 150) + car.speed * 0.18;
+      const vx = -fx * back + lx * side * range(rng, 6, 30) - car.vx * 0.08;
+      const vy = -fy * back + ly * side * range(rng, 6, 30) - car.vy * 0.08;
+      this.spawn('spray', x, y, vx, vy, range(rng, 0.3, 0.65), range(rng, 3, 6), 'rgba(190,225,255,0.6)');
     }
   }
   update(dt) {
@@ -656,13 +1041,14 @@ export class Particles {
       p.vx *= 0.92;
       p.vy *= 0.92;
       if (p.kind === 'smoke' || p.kind === 'dust') p.size += dt * 16;
+      if (p.kind === 'spray') p.size += dt * 13;
     }
     this.list = this.list.filter((p) => p.life > 0);
   }
   draw(ctx) {
     for (const p of this.list) {
       const alpha = clamp(p.life / p.max, 0, 1);
-      ctx.globalAlpha = alpha * (p.kind === 'spark' ? 1 : 0.55);
+      ctx.globalAlpha = alpha * (p.kind === 'spark' ? 1 : p.kind === 'spray' ? 0.62 : 0.55);
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);

@@ -2,6 +2,12 @@
 // allow, brakes for the tight stuff, swings wide to overtake, and makes the
 // odd human mistake. A gentle rubber band keeps the pack honest: run away
 // from them and they find a few percent; fall behind and they ease off.
+//
+// In the rain every driver brakes earlier: the corner limits already fell
+// with the wet lateral budget, and on top of that the braking look-ahead
+// stretches and the target speed takes another small cut, because wet
+// brakes need road. The autopilot shares this brain, so the headless proof
+// exercises exactly the wet behaviour a human races against.
 
 import { clamp, range } from './rng.js';
 import { pointAt } from './tracks.js';
@@ -90,9 +96,12 @@ export function driveAI(car, driver, track, cars, dt, rng, pace = 1) {
   driver.steerSmooth += (rawSteer - driver.steerSmooth) * Math.min(1, dt * 7);
   inp.steer = driver.steerSmooth;
 
-  const brakeLook = 130 + speed * 0.55;
+  const wet = track.wet;
+  const brakeLook = (130 + speed * 0.55) * (wet ? 1.22 : 1);
   let limit = limitAhead(track, car, brakeLook);
-  limit *= driver.brakePoint * (0.86 + driver.skill * 0.16);
+  // Rivals leave a bigger wet margin; the autopilot (skill 1) reads the
+  // spray and brakes a touch later, the way a confident wet driver does.
+  limit *= driver.brakePoint * (0.86 + driver.skill * 0.16) * (wet ? (driver.skill >= 1 ? 0.97 : 0.94) : 1);
   if (driver.mistake > 0) limit *= 1.07;
   const cruise = car.spec.topSpeed * pace * (driver.skill >= 1 ? 1.0 : 0.9 + driver.skill * 0.07);
   const targetSpeed = Math.min(cruise, limit);
@@ -142,12 +151,16 @@ export function driveAutopilot(car, pilot, track, cars, dt, rng) {
   if (pilot.driftHold > 0) pilot.driftHold -= dt;
   if (pilot.driftCooldown > 0) pilot.driftCooldown -= dt;
   // Drift only where it pays: a genuinely tight corner, meter not full,
-  // and not so often that the tyres never recover.
-  const tightAhead = limit < 215 && car.fwdSpeed > 180;
+  // and not so often that the tyres never recover. In the wet a slide is
+  // cheaper to start and dearer to catch, so the autopilot drifts shorter
+  // and rests the tyres longer — it still charges boost, it just respects
+  // the surface the way a good wet driver does.
+  const wet = track.wet;
+  const tightAhead = limit < (wet ? 200 : 215) && car.fwdSpeed > 180;
   if (tightAhead && pilot.driftHold <= 0 && pilot.driftCooldown <= 0 && car.boostMeter < 78) {
     const grippy = car.spec.grip >= 9;
-    pilot.driftHold = grippy ? 0.38 : 0.24;
-    pilot.driftCooldown = grippy ? 2.1 : 3.2;
+    pilot.driftHold = (grippy ? 0.38 : 0.24) * (wet ? 0.78 : 1);
+    pilot.driftCooldown = (grippy ? 2.1 : 3.2) * (wet ? 1.2 : 1);
   }
   if (pilot.driftHold > 0 && car.fwdSpeed > 150) {
     inp.handbrake = true;

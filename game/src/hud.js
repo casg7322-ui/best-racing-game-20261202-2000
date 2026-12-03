@@ -1,7 +1,10 @@
 // Heads-up display: position tower, lap and sector timing, minimap with
-// the whole circuit, speed and boost meters, corner banners and popups.
-// Everything is drawn big and high-contrast so it survives being shrunk
-// into a contact sheet.
+// the whole circuit, a big analog speed dial with boost and slipstream
+// meters, corner banners and popups. Everything is drawn big and
+// high-contrast so it survives being shrunk into a contact sheet. The
+// circuit's condition (NIGHT / RAIN / SUNSET) rides in the lap panel and
+// the minimap header, so a single frame says where and in what weather
+// the race is happening.
 
 import { clamp } from './rng.js';
 import { formatTime, formatGap, gapToLeader, currentCorner } from './race.js';
@@ -33,8 +36,10 @@ export function drawHud(ctx, race, view) {
   const player = race.player;
   const track = race.track;
 
-  // Top-left: lap and position, the two numbers a racer checks first.
-  panel(ctx, 14, 12, 196, 86);
+  // Top-left: lap and position, the two numbers a racer checks first,
+  // with the circuit's condition chip under them.
+  const cond = race.def.condition || { label: '', detail: '', chip: TEAL };
+  panel(ctx, 14, 12, 196, 108);
   text(ctx, `LAP ${Math.min(player.lap, race.laps)}/${race.laps}`, 28, 46, 27, AMBER);
   text(ctx, `P${player.position}`, 28, 84, 30, INK);
   text(ctx, `of ${race.cars.length}`, 92, 84, 15, 'rgba(245,240,230,0.75)', 'left', 600);
@@ -45,6 +50,11 @@ export function drawHud(ctx, race, view) {
     ctx.fill();
     text(ctx, 'FINAL LAP', 162, 44, 13, '#14161c', 'center', 900);
   }
+  ctx.fillStyle = cond.chip;
+  ctx.beginPath();
+  ctx.roundRect(24, 92, 176, 20, 6);
+  ctx.fill();
+  text(ctx, `${cond.label} · ${cond.detail}`, 112, 106, 11.5, '#10141c', 'center', 900);
 
   // Top-centre: race clock, last and best lap.
   panel(ctx, w / 2 - 130, 12, 260, 66);
@@ -68,9 +78,9 @@ export function drawHud(ctx, race, view) {
     text(ctx, `S${i + 1}`, x + 24, 101, 14, color, 'center', 900);
   }
 
-  drawTower(ctx, race, 14, 112);
+  drawTower(ctx, race, 14, 128);
   drawMinimap(ctx, race, 14, h - 196, 196, 140);
-  drawSpeedo(ctx, race, w - 224, h - 128);
+  drawSpeedo(ctx, race, w - 262, h - 176);
   drawCornerBanner(ctx, race, w);
   drawPopups(ctx, race, w, h);
 
@@ -86,7 +96,9 @@ export function drawHud(ctx, race, view) {
     ctx.strokeText(n, w / 2, h / 2 + 10);
     ctx.fillStyle = '#e8452c';
     ctx.fillText(n, w / 2, h / 2 + 10);
-    text(ctx, `${race.def.name} · ${race.laps} laps · beat the pack`, w / 2, h / 2 + 48, 18, INK, 'center', 700);
+    const cond = race.def.condition || { label: '', detail: '' };
+    text(ctx, `${race.def.name} · ${cond.label} · ${race.laps} laps · beat the pack`, w / 2, h / 2 + 48, 18, INK, 'center', 700);
+    text(ctx, cond.detail, w / 2, h / 2 + 72, 14, cond.chip || TEAL, 'center', 800);
   }
 }
 
@@ -153,7 +165,9 @@ export function drawTrackOutline(ctx, track, box, lineWidth = 5, color = 'rgba(2
 
 function drawMinimap(ctx, race, x, y, w, h) {
   panel(ctx, x, y, w, h);
+  const cond = race.def.condition || { label: '', chip: AMBER };
   text(ctx, race.def.short, x + 10, y + 18, 12, AMBER, 'left', 900);
+  text(ctx, cond.label, x + w - 10, y + 18, 12, cond.chip, 'right', 900);
   const box = { x: x + 8, y: y + 24, w: w - 16, h: h - 32 };
   const { scale, ox, oy } = drawTrackOutline(ctx, race.track, box, 4);
   for (const car of race.cars) {
@@ -167,38 +181,107 @@ function drawMinimap(ctx, race, x, y, w, h) {
   }
 }
 
+// The speedometer is a proper analog dial: a 270-degree arc with ticks,
+// a red zone, a needle and the digital speed under the hub. Boost and
+// slipstream keep their own labelled bars beside it, so one glance reads
+// speed, charge and tow together.
 function drawSpeedo(ctx, race, x, y) {
   const player = race.player;
-  panel(ctx, x, y, 210, 114);
+  panel(ctx, x, y, 248, 162);
   const kmh = Math.round(Math.abs(player.fwdSpeed) * 0.55);
-  text(ctx, String(kmh), x + 196, y + 52, 44, INK, 'right', 900);
-  text(ctx, 'km/h', x + 196, y + 72, 13, 'rgba(245,240,230,0.7)', 'right', 600);
-  // Speed bar.
+  const MAX_KMH = 320;
+  const cx = x + 74;
+  const cy = y + 80;
+  const R = 56;
+  const startA = Math.PI * 0.75;
+  const sweep = Math.PI * 1.5;
+  const frac = clamp(kmh / MAX_KMH, 0, 1);
+  // Dial face.
+  ctx.fillStyle = 'rgba(245,240,230,0.06)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, R + 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(245,240,230,0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R + 8, 0, Math.PI * 2);
+  ctx.stroke();
+  // Track arc and red zone.
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(245,240,230,0.18)';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, startA, startA + sweep);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,90,78,0.75)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, startA + sweep * (260 / MAX_KMH), startA + sweep);
+  ctx.stroke();
+  // Live arc.
+  ctx.strokeStyle = player.boosting ? '#ff7a3c' : TEAL;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, startA, startA + sweep * frac);
+  ctx.stroke();
+  // Ticks and numerals.
+  for (let v = 0; v <= MAX_KMH; v += 40) {
+    const a = startA + sweep * (v / MAX_KMH);
+    const major = v % 80 === 0;
+    const r1 = R - (major ? 13 : 9);
+    ctx.strokeStyle = v >= 260 ? '#ff5a4e' : 'rgba(245,240,230,0.8)';
+    ctx.lineWidth = major ? 3 : 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4));
+    ctx.stroke();
+    if (major && v > 0 && v < MAX_KMH) {
+      text(ctx, String(v), cx + Math.cos(a) * (R - 24), cy + Math.sin(a) * (R - 24) + 4, 11, 'rgba(245,240,230,0.85)', 'center', 800);
+    }
+  }
+  // Needle and hub.
+  const na = startA + sweep * frac;
+  ctx.strokeStyle = '#ffd23e';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx - Math.cos(na) * 10, cy - Math.sin(na) * 10);
+  ctx.lineTo(cx + Math.cos(na) * (R - 12), cy + Math.sin(na) * (R - 12));
+  ctx.stroke();
+  ctx.fillStyle = '#ffd23e';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#14161c';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Digital speed under the hub.
+  text(ctx, String(kmh), cx, cy + 38, 30, INK, 'center', 900);
+  text(ctx, 'km/h', cx, cy + 54, 12, 'rgba(245,240,230,0.7)', 'center', 700);
+  // Meters beside the dial: boost, slipstream, drift state.
+  const mx = x + 148;
+  const mw = 86;
+  text(ctx, 'BOOST', mx, y + 34, 13, AMBER, 'left', 900);
   ctx.fillStyle = 'rgba(245,240,230,0.14)';
-  ctx.fillRect(x + 14, y + 62, 120, 8);
-  ctx.fillStyle = TEAL;
-  ctx.fillRect(x + 14, y + 62, 120 * clamp(Math.abs(player.fwdSpeed) / 560, 0, 1), 8);
-  // Boost meter: drift charges it, Shift spends it.
-  text(ctx, 'BOOST', x + 14, y + 92, 12, AMBER, 'left', 900);
-  ctx.fillStyle = 'rgba(245,240,230,0.14)';
-  ctx.fillRect(x + 66, y + 82, 130, 11);
+  ctx.fillRect(mx, y + 42, mw, 13);
   const boostColor = player.boosting ? '#ff7a3c' : player.boostMeter > 60 ? '#ffd23e' : AMBER;
   ctx.fillStyle = boostColor;
-  ctx.fillRect(x + 66, y + 82, 130 * (player.boostMeter / 100), 11);
+  ctx.fillRect(mx, y + 42, mw * (player.boostMeter / 100), 13);
+  text(ctx, 'SLIPSTREAM', mx, y + 78, 13, TEAL, 'left', 900);
+  ctx.fillStyle = 'rgba(245,240,230,0.14)';
+  ctx.fillRect(mx, y + 86, mw, 13);
+  ctx.fillStyle = TEAL;
+  ctx.fillRect(mx, y + 86, mw * (player.slipstream ? clamp(player.slipstreamTime / 2, 0.15, 1) : 0), 13);
   if (player.drifting) {
-    text(ctx, 'DRIFTING', x + 14, y + 30, 14, '#ff5a4e', 'left', 900);
+    text(ctx, 'DRIFTING', mx, y + 122, 14, '#ff5a4e', 'left', 900);
     ctx.fillStyle = 'rgba(245,240,230,0.14)';
-    ctx.fillRect(x + 14, y + 36, 110, 7);
+    ctx.fillRect(mx, y + 129, mw, 8);
     ctx.fillStyle = '#ff5a4e';
-    ctx.fillRect(x + 14, y + 36, 110 * (player.driftCharge / 100), 7);
+    ctx.fillRect(mx, y + 129, mw * (player.driftCharge / 100), 8);
   } else if (player.slipstream) {
-    text(ctx, '≈ SLIPSTREAM', x + 14, y + 30, 14, TEAL, 'left', 900);
-    ctx.fillStyle = 'rgba(245,240,230,0.14)';
-    ctx.fillRect(x + 14, y + 36, 110, 7);
-    ctx.fillStyle = TEAL;
-    ctx.fillRect(x + 14, y + 36, 110 * clamp(player.slipstreamTime / 2, 0.15, 1), 7);
+    text(ctx, 'IN THE TOW', mx, y + 122, 13, TEAL, 'left', 900);
+    text(ctx, 'PULL OUT!', mx, y + 140, 12, 'rgba(245,240,230,0.75)', 'left', 700);
   } else {
-    text(ctx, player.boostMeter > 25 ? 'SHIFT = BOOST' : 'DRIFT TO CHARGE', x + 14, y + 30, 12, 'rgba(245,240,230,0.65)', 'left', 700);
+    text(ctx, player.boostMeter > 25 ? 'SHIFT = BOOST' : 'DRIFT TO', mx, y + 122, 12, 'rgba(245,240,230,0.65)', 'left', 700);
+    text(ctx, player.boostMeter > 25 ? 'SPACE = DRIFT' : 'CHARGE BOOST', mx, y + 140, 12, 'rgba(245,240,230,0.65)', 'left', 700);
   }
 }
 

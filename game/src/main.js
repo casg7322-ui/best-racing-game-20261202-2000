@@ -3,6 +3,11 @@
 // with a speed-aware camera; the results screen builds the podium. A
 // ?shot= parameter stages deterministic scenes for screenshots, driving
 // the player car with the same autopilot the headless test proves can win.
+//
+// Conditions live here too: rain streaks fall across the frame and spray
+// streams off every car in the wet, the night attract race runs under its
+// floodlights behind the title cards, and each circuit card carries its
+// condition chip (NIGHT / RAIN / SUNSET) so the choice is informed.
 
 import { clamp, mulberry32 } from './rng.js';
 import { TRACK_DEFS, buildTrack } from './tracks.js';
@@ -101,7 +106,7 @@ function cameraFor(car) {
   // Close chase camera: the pack fills the frame and the cars read at
   // thumbnail size; speed pulls the view back a little for braking room.
   const speedRatio = clamp(car.speed / 540, 0, 1);
-  const scale = 1.46 - speedRatio * 0.24;
+  const scale = 1.56 - speedRatio * 0.22;
   return {
     x: car.x + car.vx * 0.3,
     y: car.y + car.vy * 0.3,
@@ -121,7 +126,14 @@ function handleEvents(race) {
       state.particles.burst('spark', ev.x, ev.y, 5, fxRng);
     } else if (ev.type === 'smoke') {
       const car = ev.car;
-      state.particles.spawn('smoke', car.x - Math.cos(car.heading) * 12, car.y - Math.sin(car.heading) * 12, -car.vx * 0.12, -car.vy * 0.12, 0.7, 6, 'rgba(235,235,240,0.5)');
+      if (race.track.wet) {
+        // A wet slide throws spray, not tyre smoke.
+        state.particles.spray(car, 3, fxRng);
+      } else {
+        state.particles.spawn('smoke', car.x - Math.cos(car.heading) * 12, car.y - Math.sin(car.heading) * 12, -car.vx * 0.12, -car.vy * 0.12, 0.7, 6, 'rgba(235,235,240,0.5)');
+      }
+    } else if (ev.type === 'spray') {
+      state.particles.spray(ev.car, ev.amount || 1, fxRng);
     } else if (ev.type === 'dust') {
       const car = ev.car;
       if (fxRng() < 0.6) state.particles.spawn('dust', car.x, car.y, -car.vx * 0.1, -car.vy * 0.1, 0.6, 5, 'rgba(196,164,110,0.5)');
@@ -153,7 +165,7 @@ function stepRaceScreen(dt) {
   }
   for (const car of race.cars) {
     if ((car.drifting || Math.abs(car.slip) > 0.3) && car.speed > 120) {
-      stampSkid(state.skidCtx, car);
+      stampSkid(state.skidCtx, car, race.track.wet);
     }
   }
   state.particles.update(dt);
@@ -181,9 +193,28 @@ function drawRaceWorld(race, worldCanvas, skidCanvas, camera, time) {
   if (skidCanvas) ctx.drawImage(skidCanvas, 0, 0);
   if (race.phase === 'countdown' || race.time < 2) drawStartGantry(ctx, race.track, race.countdown);
   state.particles.draw(ctx);
+  const condId = race.def.condition ? race.def.condition.id : '';
   const ordered = race.cars.slice().sort((a, b) => a.y - b.y);
-  for (const car of ordered) drawCar(ctx, car, time);
+  for (const car of ordered) drawCar(ctx, car, time, condId);
   ctx.restore();
+
+  // Rain falls across the whole frame: slanted streaks drifting with the
+  // camera, denser and brighter than a drizzle so a still frame reads wet.
+  if (condId === 'rain') {
+    ctx.strokeStyle = 'rgba(190,220,255,0.4)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 110; i++) {
+      const x = ((i * 173 + Math.floor(time * 620)) % (VIEW_W + 120)) - 60;
+      const y = ((i * 281 + Math.floor(time * 980)) % (VIEW_H + 80)) - 40;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 7, y + 17);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(120,170,220,0.05)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
 
   // Speed streaks at the frame edges when the car is really moving.
   const speedRatio = clamp(race.player.speed / 540, 0, 1);
@@ -234,7 +265,7 @@ function drawTitle(time) {
   ctx.fillText('GRAND PRIX', 38, 108);
   ctx.font = '700 16px Arial, sans-serif';
   ctx.fillStyle = '#2ee6c8';
-  ctx.fillText('3 circuits · 8 cars · drift-boost + slipstream · beat the pack', 38, 134);
+  ctx.fillText('3 circuits · night / rain / sunset · drift-boost + slipstream · beat the pack', 38, 134);
 
   // Track cards.
   state.buttons = [];
@@ -258,8 +289,22 @@ function drawTitle(time) {
     ctx.font = '700 13px Arial, sans-serif';
     ctx.fillStyle = '#ffb03a';
     ctx.fillText(`[${i + 1}]`, x + w - 38, y + 26);
+    // Condition chip: what the weather will do to the driving, up front.
+    const cond = def.condition || { label: '', chip: '#2ee6c8' };
+    ctx.fillStyle = cond.chip;
+    ctx.beginPath();
+    ctx.roundRect(x + 14, y + 34, 82, 20, 6);
+    ctx.fill();
+    ctx.font = '900 12px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#10141c';
+    ctx.fillText(cond.label, x + 55, y + 48);
+    ctx.textAlign = 'left';
+    ctx.font = '700 11px Arial, sans-serif';
+    ctx.fillStyle = 'rgba(245,240,230,0.8)';
+    ctx.fillText(cond.detail, x + 104, y + 48);
     const track = buildTrack(def);
-    drawTrackOutline(ctx, track, { x: x + 16, y: y + 36, w: w - 32, h: 76 }, 4);
+    drawTrackOutline(ctx, track, { x: x + 16, y: y + 60, w: w - 32, h: 52 }, 4);
     ctx.textAlign = 'left';
     ctx.font = '600 12px Arial, sans-serif';
     ctx.fillStyle = 'rgba(245,240,230,0.85)';
@@ -327,7 +372,7 @@ function drawTitle(time) {
   ctx.fillStyle = 'rgba(245,240,230,0.9)';
   ctx.fillText('Drive: WASD / arrows, or hold mouse to steer', sx, sy + 92);
   ctx.fillText('SPACE drift charges boost · SHIFT boost · slipstream to tow', sx, sy + 112);
-  ctx.fillText('R reset · P pause · M mute · Brake early!', sx, sy + 132);
+  ctx.fillText('R reset · P pause · M mute · Rain = brake early!', sx, sy + 132);
 }
 
 function wrapText(str, x, y, maxWidth, lineHeight) {
@@ -395,8 +440,8 @@ function drawResults(time) {
     ctx.save();
     ctx.translate(cx, baseY - hgt - 26);
     ctx.scale(2.1, 2.1);
-    const ghost = { ...row.car, x: 0, y: 0, heading: -Math.PI / 2, slip: 0, boosting: false };
-    drawCar(ctx, ghost, time);
+    const ghost = { ...row.car, x: 0, y: 0, heading: -Math.PI / 2, slip: 0, boosting: false, speed: 0, slipstream: false, parked: true };
+    drawCar(ctx, ghost, time, race.def.condition ? race.def.condition.id : '');
     ctx.restore();
     ctx.font = '900 16px Arial, sans-serif';
     ctx.fillStyle = row.car.isPlayer ? '#ffd23e' : '#f5f0e6';
@@ -555,8 +600,8 @@ function handleMenuInput() {
 
 // ------------------------------------------------------------- shot staging
 
-function stageRace(seed) {
-  const race = createRace('copperbay', 'falcon', seed);
+function stageRace(seed, trackId = 'copperbay', carId = 'falcon') {
+  const race = createRace(trackId, carId, seed);
   race.phase = 'racing';
   race.countdown = 0;
   const pilot = makeAutopilot(race.player.spec);
@@ -576,7 +621,7 @@ function stepStaged(race, pilot, steps, override) {
       : driveAutopilot(race.player, pilot, race.track, race.cars, STEP, race.rng);
     stepRace(race, STEP, drive);
     for (const car of race.cars) {
-      if ((car.drifting || Math.abs(car.slip) > 0.3) && car.speed > 120) stampSkid(state.skidCtx, car);
+      if ((car.drifting || Math.abs(car.slip) > 0.3) && car.speed > 120) stampSkid(state.skidCtx, car, race.track.wet);
     }
     handleEvents(race);
     state.particles.update(STEP);
@@ -607,93 +652,148 @@ function stageShot(name) {
     return;
   }
   if (name === 'cover') {
-    // Two passes over the same deterministic race: first find the best
-    // final-lap moment — tight pack, a rival just ahead to slipstream,
-    // inside a named corner, fighting for the podium — then re-run to
-    // exactly that step for the capture.
-    const probe = stageRace(7);
+    // Night slipstream chase at Copperbay. Two passes over the same
+    // deterministic race: first find the best moment — tight pack, a
+    // rival just ahead inside slipstream range, inside a named corner,
+    // fighting for the podium — then re-run to exactly that step, light
+    // the boost, and capture with headlight cones and flame in frame.
+    // Probe several seeds and keep the densest chase: pack density varies
+    // a lot by seed, and the cover needs bodies in frame, not just a tow.
+    let bestSeed = 7;
     let bestStep = 60 * 20;
     let bestScore = -1;
-    for (let step = 0; step < 60 * 240; step++) {
-      stepStaged(probe.race, probe.pilot, 1);
-      const p = probe.race.player;
-      if (probe.race.phase === 'finished') break;
-      if (probe.race.time < 6) continue;
-      let near = 0;
-      let aheadNear = 0;
-      for (const car of probe.race.cars) {
-        if (car === p) continue;
-        if (Math.hypot(car.x - p.x, car.y - p.y) < 390) {
-          near++;
-          if (car.progress > p.progress - 60) aheadNear++;
+    for (const seed of [7, 11, 23, 42, 99, 5, 31, 17, 53]) {
+      const probe = stageRace(seed);
+      for (let step = 0; step < 60 * 240; step++) {
+        stepStaged(probe.race, probe.pilot, 1);
+        const p = probe.race.player;
+        if (probe.race.phase === 'finished') break;
+        if (probe.race.time < 6) continue;
+        let near = 0;
+        let aheadNear = 0;
+        for (const car of probe.race.cars) {
+          if (car === p) continue;
+          if (Math.hypot(car.x - p.x, car.y - p.y) < 340) {
+            near++;
+            if (car.progress > p.progress - 60) aheadNear++;
+          }
         }
+        const inCorner = probe.race.track.corners.some((c) => {
+          const inRange = c.fromS <= c.toS ? p.s >= c.fromS && p.s <= c.toS + 120 : p.s >= c.fromS || p.s <= c.toS + 120;
+          return inRange;
+        });
+        const finalLap = p.lap >= probe.race.laps;
+        // Mid-tow is the readable chase: close enough for the tow, far
+        // enough that the flame and wind lines have room to show.
+        let towGap = Infinity;
+        for (const car of probe.race.cars) {
+          if (car === p) continue;
+          const gap = car.progress - p.progress;
+          if (gap > 0 && gap < towGap) towGap = gap;
+        }
+        // Lap 1's start pack is always densest, so only lap 2+ steps
+        // compete. Bodies in frame outweigh everything else; slipstream
+        // is the story told inside that pack.
+        const score = near * 5 + aheadNear * 2 + (inCorner ? 3 : 0)
+          + (p.position >= 2 && p.position <= 4 ? 6 : 0)
+          + (p.position > 5 ? -26 : 0)
+          + (p.slipstream ? 5 : -20)
+          + (towGap >= 38 && towGap <= 100 ? 5 : towGap < 30 ? -7 : 0)
+          + (p.scrape > 0 ? -6 : 0)
+          + (finalLap ? 2 : 0);
+        if (p.lap >= 2 && score > bestScore) {
+          bestScore = score;
+          bestStep = step;
+          bestSeed = seed;
+        }
+        if (p.lap >= 2 && near >= 5 && aheadNear >= 2 && inCorner && p.slipstream) break;
       }
-      const inCorner = probe.race.track.corners.some((c) => {
-        const inRange = c.fromS <= c.toS ? p.s >= c.fromS && p.s <= c.toS + 120 : p.s >= c.fromS || p.s <= c.toS + 120;
-        return inRange;
-      });
-      const finalLap = p.lap >= probe.race.laps;
-      // Lap 1's start pack is always densest, so only lap 2+ steps
-      // compete: the cover should show a mid-race pack fight, with the
-      // final lap as a bonus rather than a requirement.
-      const score = near * 3 + aheadNear * 2 + (inCorner ? 3 : 0)
-        + (p.position >= 2 && p.position <= 4 ? 3 : 0)
-        + (p.slipstream ? 3 : 0)
-        + (finalLap ? 2 : 0);
-      if (p.lap >= 2 && score > bestScore) {
-        bestScore = score;
-        bestStep = step;
-      }
-      if (p.lap >= 2 && near >= 5 && aheadNear >= 2 && inCorner) break;
     }
-    const staged = stageRace(7);
+    const staged = stageRace(bestSeed);
     stepStaged(staged.race, staged.pilot, bestStep);
-    staged.race.player.boostMeter = Math.max(staged.race.player.boostMeter, 72);
-    stepStaged(staged.race, staged.pilot, 14, (r) => {
+    staged.race.player.boostMeter = Math.max(staged.race.player.boostMeter, 78);
+    // Short boost burst: flame lit, tow still holding at the capture.
+    stepStaged(staged.race, staged.pilot, 3, (r) => {
       const d = driveAutopilot(r.player, staged.pilot, r.track, r.cars, STEP, r.rng);
       return { ...d, boost: true, throttle: 1 };
     });
     if (staged.race.player.lap >= staged.race.laps) {
       staged.race.popups.push({ text: 'FINAL LAP', kind: 'lap', ttl: 2.2, max: 2.2 });
     }
-    // Frame the pack, not just the player: centre the camera between
-    // the player and the cars fighting around them.
+    // One clean headline: the tow or the final lap, not a popup stack.
+    const seenPopups = new Set();
+    staged.race.popups = staged.race.popups.filter((p) => {
+      if (p.kind !== 'lap' && p.kind !== 'slipstream') return false;
+      if (seenPopups.has(p.text)) return false;
+      seenPopups.add(p.text);
+      return true;
+    });
+    // Bump sparks are transient noise in a still; the chase is the story.
+    state.particles.list = state.particles.list.filter((p) => p.kind !== 'spark');
+    // Frame the chase, not the grass: centre between the player and the
+    // car being hunted, a touch closer than the race camera, so road,
+    // cones and flame fill the frame.
     const p = staged.race.player;
+    let hunted = null;
+    let huntedGap = Infinity;
+    for (const car of staged.race.cars) {
+      if (car === p) continue;
+      const gap = car.progress - p.progress;
+      if (gap > 0 && gap < huntedGap) { huntedGap = gap; hunted = car; }
+    }
     const pack = staged.race.cars.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 520);
-    const cx = pack.reduce((sum, c) => sum + c.x, 0) / pack.length;
-    const cy = pack.reduce((sum, c) => sum + c.y, 0) / pack.length;
+    const pcx = pack.reduce((sum, c) => sum + c.x, 0) / pack.length;
+    const pcy = pack.reduce((sum, c) => sum + c.y, 0) / pack.length;
     const cam = cameraFor(p);
-    cam.x = (p.x + cx) / 2 + p.vx * 0.18;
-    cam.y = (p.y + cy) / 2 + p.vy * 0.18;
+    cam.scale *= 1.02;
+    if (hunted) {
+      cam.x = p.x * 0.45 + hunted.x * 0.3 + pcx * 0.25 + p.vx * 0.12;
+      cam.y = p.y * 0.45 + hunted.y * 0.3 + pcy * 0.25 + p.vy * 0.12;
+    } else {
+      cam.x = p.x * 0.7 + pcx * 0.3 + p.vx * 0.16;
+      cam.y = p.y * 0.7 + pcy * 0.3 + p.vy * 0.16;
+    }
     drawRaceWorld(staged.race, state.worldCanvas, state.skidCanvas, cam, 12);
     drawHud(ctx, staged.race, { w: VIEW_W, h: VIEW_H });
     return;
   }
-  const { race, pilot } = stageRace(7);
   if (name === 'drift') {
-    const esses = race.track.corners[1];
+    // Wet drift at Pinewood: the Lynx sliding through the Ridge Esses in
+    // the rain, spray billowing, puddles sheeting the road. The drift is
+    // driven through the real wet physics — lower grip, earlier braking —
+    // and pays out through the real game logic.
+    const { race, pilot } = stageRace(7, 'pinewood', 'lynx');
+    const esses = race.track.corners[2];
     let guard = 0;
-    while (guard < 60 * 150) {
+    while (guard < 60 * 180) {
       stepStaged(race, pilot, 1);
       guard++;
       const p = race.player;
-      if (p.lap >= 1 && p.s > esses.fromS + 60 && p.s < esses.apexS + 80 && p.speed > 190) break;
+      if (p.lap >= 2 && p.s > esses.fromS + 40 && p.s < esses.apexS + 60 && p.speed > 170) break;
       if (race.phase === 'finished') break;
     }
-    stepStaged(race, pilot, 40, (r) => {
+    stepStaged(race, pilot, 30, (r) => {
       const d = driveAutopilot(r.player, pilot, r.track, r.cars, STEP, r.rng);
-      return { throttle: 0.8, brake: 0, steer: d.steer, handbrake: true, boost: false };
+      return { throttle: 0.85, brake: 0, steer: d.steer, handbrake: true, boost: false };
     });
     // Release the handbrake so the drift pays out through the real game
     // logic: boost meter jumps and the DRIFT popup is the game's own.
-    stepStaged(race, pilot, 5, (r) => {
+    // Spray from the slide is still airborne at the capture.
+    stepStaged(race, pilot, 3, (r) => {
       const d = driveAutopilot(r.player, pilot, r.track, r.cars, STEP, r.rng);
       return { ...d, handbrake: false };
     });
     // Keep the capture readable: the drift payout is the story here,
     // not a stack of overtake popups from the run-up.
     race.popups = race.popups.filter((p) => p.kind === 'drift');
+    const driftCam = cameraFor(race.player);
+    driftCam.scale *= 1.12;
+    drawRaceWorld(race, state.worldCanvas, state.skidCanvas, driftCam, 12);
+    drawHud(ctx, race, { w: VIEW_W, h: VIEW_H });
+    return;
   }
+  const { race, pilot } = stageRace(7);
+  void pilot;
   drawRaceWorld(race, state.worldCanvas, state.skidCanvas, cameraFor(race.player), 12);
   drawHud(ctx, race, { w: VIEW_W, h: VIEW_H });
 }

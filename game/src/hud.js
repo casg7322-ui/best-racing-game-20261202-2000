@@ -39,7 +39,11 @@ export function drawHud(ctx, race, view) {
   text(ctx, `P${player.position}`, 28, 84, 30, INK);
   text(ctx, `of ${race.cars.length}`, 92, 84, 15, 'rgba(245,240,230,0.75)', 'left', 600);
   if (player.lap === race.laps && !player.finished) {
-    text(ctx, 'FINAL LAP', 128, 46, 13, '#ff5a4e', 'left', 900);
+    ctx.fillStyle = '#ff5a4e';
+    ctx.beginPath();
+    ctx.roundRect(122, 28, 80, 22, 6);
+    ctx.fill();
+    text(ctx, 'FINAL LAP', 162, 44, 13, '#14161c', 'center', 900);
   }
 
   // Top-centre: race clock, last and best lap.
@@ -187,6 +191,12 @@ function drawSpeedo(ctx, race, x, y) {
     ctx.fillRect(x + 14, y + 36, 110, 7);
     ctx.fillStyle = '#ff5a4e';
     ctx.fillRect(x + 14, y + 36, 110 * (player.driftCharge / 100), 7);
+  } else if (player.slipstream) {
+    text(ctx, '≈ SLIPSTREAM', x + 14, y + 30, 14, TEAL, 'left', 900);
+    ctx.fillStyle = 'rgba(245,240,230,0.14)';
+    ctx.fillRect(x + 14, y + 36, 110, 7);
+    ctx.fillStyle = TEAL;
+    ctx.fillRect(x + 14, y + 36, 110 * clamp(player.slipstreamTime / 2, 0.15, 1), 7);
   } else {
     text(ctx, player.boostMeter > 25 ? 'SHIFT = BOOST' : 'DRIFT TO CHARGE', x + 14, y + 30, 12, 'rgba(245,240,230,0.65)', 'left', 700);
   }
@@ -213,7 +223,7 @@ function drawPopups(ctx, race, w, h) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = 'rgba(8,12,20,0.85)';
     ctx.strokeText(p.text, w / 2, y);
-    ctx.fillStyle = p.kind === 'go' ? '#2ee06b' : p.kind === 'drift' ? '#ff7a3c' : p.kind === 'overtake' ? TEAL : '#ffd23e';
+    ctx.fillStyle = p.kind === 'go' ? '#2ee06b' : p.kind === 'drift' ? '#ff7a3c' : p.kind === 'overtake' || p.kind === 'slipstream' ? TEAL : '#ffd23e';
     ctx.fillText(p.text, w / 2, y);
     ctx.globalAlpha = 1;
   });

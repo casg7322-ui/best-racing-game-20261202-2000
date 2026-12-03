@@ -98,11 +98,13 @@ function pointerWorld(camera) {
 }
 
 function cameraFor(car) {
+  // Close chase camera: the pack fills the frame and the cars read at
+  // thumbnail size; speed pulls the view back a little for braking room.
   const speedRatio = clamp(car.speed / 540, 0, 1);
-  const scale = 1.08 - speedRatio * 0.17;
+  const scale = 1.46 - speedRatio * 0.24;
   return {
-    x: car.x + car.vx * 0.34,
-    y: car.y + car.vy * 0.34,
+    x: car.x + car.vx * 0.3,
+    y: car.y + car.vy * 0.3,
     scale,
   };
 }
@@ -232,7 +234,7 @@ function drawTitle(time) {
   ctx.fillText('GRAND PRIX', 38, 108);
   ctx.font = '700 16px Arial, sans-serif';
   ctx.fillStyle = '#2ee6c8';
-  ctx.fillText('3 circuits · 8 cars · drift to charge boost · beat the pack', 38, 134);
+  ctx.fillText('3 circuits · 8 cars · drift-boost + slipstream · beat the pack', 38, 134);
 
   // Track cards.
   state.buttons = [];
@@ -324,7 +326,7 @@ function drawTitle(time) {
   ctx.font = '600 13px Arial, sans-serif';
   ctx.fillStyle = 'rgba(245,240,230,0.9)';
   ctx.fillText('Drive: WASD / arrows, or hold mouse to steer', sx, sy + 92);
-  ctx.fillText('SPACE drift charges boost · SHIFT boost', sx, sy + 112);
+  ctx.fillText('SPACE drift charges boost · SHIFT boost · slipstream to tow', sx, sy + 112);
   ctx.fillText('R reset · P pause · M mute · Brake early!', sx, sy + 132);
 }
 
@@ -605,13 +607,14 @@ function stageShot(name) {
     return;
   }
   if (name === 'cover') {
-    // Two passes over the same deterministic race: first find the moment
-    // with the tightest pack around the player inside a named corner on
-    // lap 2, then re-run to exactly that step for the capture.
+    // Two passes over the same deterministic race: first find the best
+    // final-lap moment — tight pack, a rival just ahead to slipstream,
+    // inside a named corner, fighting for the podium — then re-run to
+    // exactly that step for the capture.
     const probe = stageRace(7);
     let bestStep = 60 * 20;
     let bestScore = -1;
-    for (let step = 0; step < 60 * 150; step++) {
+    for (let step = 0; step < 60 * 240; step++) {
       stepStaged(probe.race, probe.pilot, 1);
       const p = probe.race.player;
       if (probe.race.phase === 'finished') break;
@@ -629,12 +632,19 @@ function stageShot(name) {
         const inRange = c.fromS <= c.toS ? p.s >= c.fromS && p.s <= c.toS + 120 : p.s >= c.fromS || p.s <= c.toS + 120;
         return inRange;
       });
-      const score = aheadNear * 3 + near * 2 + (inCorner ? 3 : 0) + (p.position >= 3 && p.position <= 6 ? 2 : 0) + (p.lap >= 2 ? 1 : 0);
-      if (score > bestScore) {
+      const finalLap = p.lap >= probe.race.laps;
+      // Lap 1's start pack is always densest, so only lap 2+ steps
+      // compete: the cover should show a mid-race pack fight, with the
+      // final lap as a bonus rather than a requirement.
+      const score = near * 3 + aheadNear * 2 + (inCorner ? 3 : 0)
+        + (p.position >= 2 && p.position <= 4 ? 3 : 0)
+        + (p.slipstream ? 3 : 0)
+        + (finalLap ? 2 : 0);
+      if (p.lap >= 2 && score > bestScore) {
         bestScore = score;
         bestStep = step;
       }
-      if (near >= 4 && aheadNear >= 2 && inCorner) break;
+      if (p.lap >= 2 && near >= 5 && aheadNear >= 2 && inCorner) break;
     }
     const staged = stageRace(7);
     stepStaged(staged.race, staged.pilot, bestStep);
@@ -643,7 +653,19 @@ function stageShot(name) {
       const d = driveAutopilot(r.player, staged.pilot, r.track, r.cars, STEP, r.rng);
       return { ...d, boost: true, throttle: 1 };
     });
-    drawRaceWorld(staged.race, state.worldCanvas, state.skidCanvas, cameraFor(staged.race.player), 12);
+    if (staged.race.player.lap >= staged.race.laps) {
+      staged.race.popups.push({ text: 'FINAL LAP', kind: 'lap', ttl: 2.2, max: 2.2 });
+    }
+    // Frame the pack, not just the player: centre the camera between
+    // the player and the cars fighting around them.
+    const p = staged.race.player;
+    const pack = staged.race.cars.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 520);
+    const cx = pack.reduce((sum, c) => sum + c.x, 0) / pack.length;
+    const cy = pack.reduce((sum, c) => sum + c.y, 0) / pack.length;
+    const cam = cameraFor(p);
+    cam.x = (p.x + cx) / 2 + p.vx * 0.18;
+    cam.y = (p.y + cy) / 2 + p.vy * 0.18;
+    drawRaceWorld(staged.race, state.worldCanvas, state.skidCanvas, cam, 12);
     drawHud(ctx, staged.race, { w: VIEW_W, h: VIEW_H });
     return;
   }
@@ -668,6 +690,9 @@ function stageShot(name) {
       const d = driveAutopilot(r.player, pilot, r.track, r.cars, STEP, r.rng);
       return { ...d, handbrake: false };
     });
+    // Keep the capture readable: the drift payout is the story here,
+    // not a stack of overtake popups from the run-up.
+    race.popups = race.popups.filter((p) => p.kind === 'drift');
   }
   drawRaceWorld(race, state.worldCanvas, state.skidCanvas, cameraFor(race.player), 12);
   drawHud(ctx, race, { w: VIEW_W, h: VIEW_H });

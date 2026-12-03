@@ -4,13 +4,14 @@
 [![rank](https://make.fun/badge/best-racing-game-20261202-2000/casg7322-ui/best-racing-game-20261202-2000/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![reward](https://make.fun/badge/best-racing-game-20261202-2000/casg7322-ui/best-racing-game-20261202-2000/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 
-**Copperbay Grand Prix** — a complete top-down circuit racer that plays offline in a desktop browser. Three circuits with named corners (Copperbay Circuit, Pinewood Loop, Dune Coast GP), three cars that drive genuinely differently (Falcon GT, Viper Aero, Lynx Rally), and a seven-rival field that races the line, brakes for hairpins, overtakes, and stays close all race. Drift through tight corners to charge your boost, spend it on the straights, and mind the walls and the sand.
+**Copperbay Grand Prix** — a complete top-down circuit racer that plays offline in a desktop browser. Three circuits with named corners (Copperbay Circuit, Pinewood Loop, Dune Coast GP), three cars that drive genuinely differently (Falcon GT, Viper Aero, Lynx Rally), and a seven-rival field that races the line, brakes for hairpins, overtakes, and stays close all race. Drift through tight corners to charge your boost, tuck in behind a rival to slipstream past on the straights, spend the boost to finish the move, and mind the walls and the sand.
 
 ## How to play
 
 - **Drive:** WASD or arrow keys — or hold the mouse to steer toward the pointer with the throttle open (right button brakes)
 - **Drift:** SPACE (handbrake) — sliding charges the boost meter
 - **Boost:** SHIFT, once the meter has charge
+- **Slipstream:** sit 25–120 units behind a rival on the same line — the tow raises your top speed until you pull out
 - **Reset to track:** R · **Pause:** P · **Mute:** M
 - Pick a circuit and a car on the title screen (keys 1–3 or click), then START RACE. Three laps, eight cars, sector splits S1–S3, live position tower with gaps, and a podium finish that means something.
 

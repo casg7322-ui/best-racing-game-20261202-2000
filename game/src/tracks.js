@@ -16,7 +16,7 @@ export const TRACK_DEFS = [
     world: { w: 2900, h: 2000 },
     theme: 'harbor',
     palette: {
-      ground: '#2e6b4f', groundAlt: '#35795a', apron: '#8a8f7a',
+      ground: '#3d9a63', groundAlt: '#46aa6e', apron: '#9aa184',
       asphalt: '#3c414d', asphaltEdge: '#2b2f38', line: '#e8e4d8',
       kerbA: '#d8443c', kerbB: '#f2ede2', water: '#1d5f7a', waterHi: '#2a7fa3',
       accent: '#ffb03a', roof: '#7a4a3a', stand: '#24406b',

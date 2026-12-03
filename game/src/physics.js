@@ -31,6 +31,8 @@ export function makeCarState(spec, isPlayer) {
     driftTotal: 0,
     boostMeter: 35,
     boosting: false,
+    slipstream: false,
+    slipstreamTime: 0,
     offTrack: false,
     scrape: 0,
     finished: false,
@@ -109,7 +111,14 @@ export function stepCar(car, track, dt, events) {
 
   const wantBoost = inp.boost && car.boostMeter > 1 && vf > 40;
   car.boosting = wantBoost;
-  const topSpeed = spec.topSpeed * (wantBoost ? 1.16 : 1) * (off ? 0.55 : 1);
+  // Slipstream: tucked behind a rival the air does part of the work —
+  // a higher ceiling and a small tow while the throttle is down.
+  const slip = car.slipstream && !off && vf > 160;
+  const topSpeed = spec.topSpeed * (wantBoost ? 1.16 : 1) * (slip ? 1.07 : 1) * (off ? 0.55 : 1);
+  if (slip && inp.throttle > 0) {
+    car.vx += fx * 55 * dt;
+    car.vy += fy * 55 * dt;
+  }
   if (wantBoost) {
     car.boostMeter = Math.max(0, car.boostMeter - 34 * dt);
     car.vx += fx * 260 * dt;
@@ -132,8 +141,9 @@ export function stepCar(car, track, dt, events) {
       car.vy -= fy * inp.brake * 130 * dt;
     }
   }
-  // Rolling drag plus a hard surface penalty off the asphalt.
-  const drag = off ? 0.85 : 0.22;
+  // Rolling drag plus a hard surface penalty off the asphalt; the
+  // slipstream cuts the drag while a car sits in the tow.
+  const drag = off ? 0.85 : slip ? 0.12 : 0.22;
   car.vx -= car.vx * drag * dt;
   car.vy -= car.vy * drag * dt;
   if (vf > topSpeed) {

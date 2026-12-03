@@ -158,6 +158,31 @@ export function stepRace(race, dt, playerInput) {
     driveAI(car, race.drivers.get(car), track, race.cars, dt, race.rng, pace);
   }
   const prevPositions = new Map(race.cars.map((c) => [c, c.position]));
+  // Slipstream: a car 25–120 units behind a rival on nearly the same
+  // line is in the tow (physics turns that into speed).
+  for (const car of race.cars) {
+    car.slipstream = false;
+    if (!car.finished && car.speed > 160) {
+      for (const other of race.cars) {
+        if (other === car || other.finished) continue;
+        const gap = other.progress - car.progress;
+        if (gap > 25 && gap < 120 && Math.abs(other.lateral - car.lateral) < 24) {
+          car.slipstream = true;
+          break;
+        }
+      }
+    }
+    if (car.slipstream) {
+      const prevSlipTime = car.slipstreamTime;
+      car.slipstreamTime += dt;
+      if (car.isPlayer && prevSlipTime <= 0.4 && car.slipstreamTime > 0.4 && race.time > 2) {
+        popup(race, 'SLIPSTREAM', 'slipstream');
+        race.events.push({ type: 'slipstream', car });
+      }
+    } else {
+      car.slipstreamTime = 0;
+    }
+  }
   for (const car of race.cars) {
     const prevLapProgress = car.progress;
     const prevSector = sectorOf(track, car.s);

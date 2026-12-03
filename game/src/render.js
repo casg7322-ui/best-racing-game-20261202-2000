@@ -26,10 +26,10 @@ export function makeWorldCanvas(track) {
   for (let y = 0; y < H; y += 120) {
     if ((y / 120) % 2 === 0) ctx.fillRect(0, y, W, 60);
   }
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 1700; i++) {
     const x = rng() * W;
     const y = rng() * H;
-    const r = range(rng, 4, 26);
+    const r = range(rng, 4, 30);
     ctx.fillStyle = rng() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.045)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -307,7 +307,7 @@ function drawScenery(ctx, track, rng) {
 
   if (def.theme === 'harbor') {
     // City blocks with lit windows on the landward side.
-    for (let i = 0; i < 74; i++) {
+    for (let i = 0; i < 130; i++) {
       const x = 60 + rng() * (W - 160);
       const y = 60 + rng() * (H - 160);
       if (nearTrack(track, x, y, clear + 30) || inWater(x, y)) continue;
@@ -336,8 +336,37 @@ function drawScenery(ctx, track, rng) {
       ctx.stroke();
     }
   }
+  // Spectator banks on the outside of every named corner: a grass bank
+  // packed with crowd dots and a corner-name banner, so the infield the
+  // camera actually frames is never flat empty ground.
+  for (const corner of track.corners) {
+    const p = pointAt(track, corner.apexS, 0);
+    const side = p.sample.curv >= 0 ? -1 : 1;
+    const off = side * (track.halfW + 92);
+    ctx.save();
+    ctx.translate(p.x + p.sample.nx * off, p.y + p.sample.ny * off);
+    ctx.rotate(p.heading);
+    ctx.fillStyle = pal.stand;
+    ctx.fillRect(-86, -26, 172, 52);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(-86, -26, 172, 8);
+    const crowd = ['#f5f0e6', '#ffb03a', '#e8452c', '#7fd4ff', '#ffd23e', '#ff7ab8'];
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = crowd[Math.floor(rng() * crowd.length)];
+      ctx.fillRect(-82 + rng() * 164, -22 + rng() * 42, 3.4, 3.4);
+    }
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(-86, 26, 172, 13);
+    if (Math.cos(p.heading) < 0) ctx.rotate(Math.PI);
+    ctx.fillStyle = '#14161c';
+    ctx.font = '900 10.5px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`T${corner.index} · ${corner.name.toUpperCase()}`, 0, 36);
+    ctx.restore();
+  }
+
   // Trees (or palms on the coast): layered circles with a trunk dot.
-  const treeCount = def.theme === 'forest' ? 240 : 175;
+  const treeCount = def.theme === 'forest' ? 430 : 330;
   for (let i = 0; i < treeCount; i++) {
     const x = 30 + rng() * (W - 60);
     const y = 30 + rng() * (H - 60);
@@ -442,6 +471,25 @@ export function drawCar(ctx, car, time) {
   const spec = car.spec;
   ctx.save();
   ctx.translate(car.x, car.y);
+  // Slipstream wind lines streaming past a car in the tow.
+  if (car.slipstream) {
+    ctx.save();
+    ctx.rotate(car.heading);
+    ctx.strokeStyle = 'rgba(46,230,200,0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const wob = Math.sin(time * 18 + i * 1.7 + car.x * 0.05) * 3;
+      const yOff = -13 + i * 8.5 + wob * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(-34 - (i % 2) * 9, yOff);
+      ctx.lineTo(-19, yOff);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Chunky arcade proportions so the field reads at thumbnail size.
+  ctx.scale(1.16, 1.16);
   // Shadow first, offset down-right.
   ctx.save();
   ctx.translate(4, 5);
